@@ -1,0 +1,65 @@
+# Melocore
+
+CO-RE 対応の BPF ELF から Spinel 用の Ruby スケルトンを生成します。カーネル側のプログラムは C、設定と観測は Ruby で書きます。
+
+```ruby
+ExecCount.run(parent_tgid: Process.pid) do |bpf|
+  system("/usr/bin/true")
+  puts bpf.maps.exec_count[0]
+end
+```
+
+## 同梱のカウンタを動かす
+
+BTF を公開した little-endian の 64 ビット Linux、libbpf 1.x のランタイムと開発用リンクライブラリ、Spinel、C コンパイラを使います。試作は Linux/aarch64、libbpf 1.8、Spinel 35e811f21 のチェックアウトで検証しました。VM 用に用意した Spinel は次の設定で使用できます。
+
+```sh
+export PATH="$HOME/.local/opt/melocore-spinel/bin:$PATH"
+cd examples/exec_count  # リポジトリ直下から実行
+spin build
+sudo ./build/bin/exec_count
+```
+
+出力は `1` です。例は `sched_process_exec` にアタッチし、CO-RE で読み取った親の TGID が Ruby プロセスの PID と一致する exec を数えます。ブロックを抜けるとデタッチします。BPF 操作が許可された環境では `spin run` でも実行できます。
+
+## 生成と再生成
+
+生成時は CRuby と標準ライブラリ Fiddle、ERB を使用します。リポジトリ直下で次を実行します。
+
+```sh
+spin build
+build/bin/melocore gen path/to/example.bpf.o --out spike/example
+cd spike/example
+spin build
+```
+
+生成器は libbpf で ELF と BTF を開き、map 名、要素型、配列長、変数名、ローダーが解決した .rodata オフセットを読みます。生成したアプリは Spinel FFI から libbpf を呼びます。オブジェクトの内容に対応する ELF を `bpf/<sha256>/` に保存してから、スケルトンをアトミックに差し替えます。再生成時は編集済みの `bin/*.rb` と `spin.toml` を保持します。実行ファイルはビルド時のプロジェクト内の ELF パスを参照するため、移設後は再ビルドしてください。
+
+同梱の BPF ソースを編集したら、例のディレクトリで `make generate`、続いて `spin build` を実行します。BPF 対応 Clang と Linux/libbpf ヘッダが必要です。リポジトリには生成済みスケルトンと対応する ELF もあります。
+
+## 明示的にロードする
+
+```ruby
+ExecCount.open do |bpf|
+  bpf.rodata.parent_tgid = Process.pid
+  bpf.load!
+  bpf.maps.exec_count[0] = 10
+  bpf.attach!
+  system("/usr/bin/true")
+  puts bpf.maps.exec_count[0]
+end
+```
+
+`run` のキーワード省略時は BPF 側の初期値を使います。`open` はロード前にブロックを呼びます。設定はロード前、map の読み書きはロード後に行います。順序違反と close 後のアクセスは `Melocore::StateError` になります。`close` は複数回呼べます。
+
+試作の対象は libbpf が `bpf_program__attach` でアタッチできるプログラム、u32 の .rodata フィールド、u32 キーと u64 値の ARRAY map です。Ruby アクセサには小文字の snake_case 名を使います。生成器は対象外の通常 map や .rodata 型をエラーとして報告します。
+
+## 実機テスト
+
+リポジトリ直下から実行します。親 TGID による絞り込み、u64 の読み書き、close 後の map アクセス、ブロック内の例外発生時の FD 解放を検証します。
+
+```sh
+mkdir -p build
+spinel -I . examples/exec_count/test/lifecycle.rb -o build/lifecycle
+sudo ./build/lifecycle
+```

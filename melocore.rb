@@ -1,0 +1,134 @@
+module Melocore
+  class StateError < RuntimeError
+  end
+
+  ffi_lib "bpf"
+  ffi_func :bpf_object__open_file, [:str, :ptr], :ptr
+  ffi_func :bpf_object__close, [:ptr], :void
+  ffi_func :libbpf_get_error, [:ptr], :long
+  ffi_func :bpf_object__load, [:ptr], :int
+  ffi_func :bpf_object__next_program, [:ptr, :ptr], :ptr
+  ffi_func :bpf_program__attach, [:ptr], :ptr
+  ffi_func :bpf_program__name, [:ptr], :str
+  ffi_func :bpf_link__destroy, [:ptr], :int
+  ffi_func :bpf_object__find_map_by_name, [:ptr, :str], :ptr
+  ffi_func :bpf_map__lookup_elem, [:ptr, :buffer_in, :size_t, :ptr, :size_t, :long], :int
+  ffi_func :bpf_map__update_elem, [:ptr, :buffer_in, :size_t, :buffer_in, :size_t, :long], :int
+  ffi_func :bpf_map__initial_value, [:ptr, :ptr], :ptr
+  ffi_func :memcpy, [:ptr, :ptr, :size_t], :ptr
+
+  def self.check(operation, rc)
+    raise "#{operation} failed (errno #{-rc})" if rc < 0
+  end
+end
+
+class MelocoreLink
+  def initialize(handle)
+    @handle = handle
+  end
+
+  def close
+    Melocore.bpf_link__destroy(@handle)
+  end
+end
+
+class MelocoreSession
+  def initialize(path)
+    @object = Melocore.bpf_object__open_file(path, nil)
+    rc = Melocore.libbpf_get_error(@object)
+    Melocore.check("open #{path}", rc)
+    @state = :open
+    @links = []
+  end
+
+  def load!
+    raise Melocore::StateError, "load! requires an open object" unless @state == :open
+    rc = Melocore.bpf_object__load(@object)
+    close if rc < 0
+    Melocore.check("load", rc)
+    @state = :loaded
+  end
+
+  def attach!
+    raise Melocore::StateError, "attach! requires a loaded object" unless @state == :loaded
+    program = Melocore.bpf_object__next_program(@object, nil)
+    while program != nil
+      link = Melocore.bpf_program__attach(program)
+      rc = Melocore.libbpf_get_error(link)
+      if rc < 0
+        name = Melocore.bpf_program__name(program)
+        close
+        Melocore.check("attach #{name}", rc)
+      end
+      @links << MelocoreLink.new(link)
+      program = Melocore.bpf_object__next_program(@object, program)
+    end
+    @state = :attached
+  end
+
+  def close
+    return if @state == :closed
+    @links.each { |link| link.close }
+    Melocore.bpf_object__close(@object)
+    @state = :closed
+  end
+
+  def find_map(name)
+    raise Melocore::StateError, "object is closed" if @state == :closed
+    map = Melocore.bpf_object__find_map_by_name(@object, name)
+    raise "missing BPF map #{name}" if map == nil
+    map
+  end
+
+  def configure_u32(offset, value)
+    raise Melocore::StateError, "configuration requires an open object" unless @state == :open
+    raise RangeError, "expected u32" unless value >= 0 && value <= 0xffffffff
+    map = find_map(".rodata")
+    size_out = IO::Buffer.new(8)
+    data = Melocore.bpf_map__initial_value(map, size_out)
+    raise "missing .rodata initial value" if data == nil
+    size = size_out.get_value(:u64, 0)
+    raise "invalid .rodata offset" if offset < 0 || offset + 4 > size
+    bytes = IO::Buffer.new(size)
+    Melocore.memcpy(bytes, data, size)
+    bytes.set_value(:u32, offset, value)
+    Melocore.memcpy(data, bytes, size)
+  end
+
+  def loaded_map(name)
+    raise Melocore::StateError, "map access requires a loaded object" unless @state == :loaded || @state == :attached
+    find_map(name)
+  end
+end
+
+class MelocoreCounterArray
+  def initialize(session, name, entries)
+    @session = session
+    @name = name
+    @entries = entries
+  end
+
+  def key_buffer(index)
+    raise IndexError, "array index #{index} out of bounds" unless index >= 0 && index < @entries
+    key = IO::Buffer.new(4)
+    key.set_value(:u32, 0, index)
+    key
+  end
+
+  def [](index)
+    key = key_buffer(index)
+    value = IO::Buffer.new(8)
+    map = @session.loaded_map(@name)
+    Melocore.check("lookup #{@name}", Melocore.bpf_map__lookup_elem(map, key, 4, value, 8, 0))
+    value.get_value(:u64, 0)
+  end
+
+  def []=(index, number)
+    raise RangeError, "expected u64" unless number >= 0 && number <= 0xffffffffffffffff
+    key = key_buffer(index)
+    value = IO::Buffer.new(8)
+    value.set_value(:u64, 0, number)
+    map = @session.loaded_map(@name)
+    Melocore.check("update #{@name}", Melocore.bpf_map__update_elem(map, key, 4, value, 8, 0))
+  end
+end
