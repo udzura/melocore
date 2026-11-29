@@ -16,6 +16,7 @@ BTF を公開した little-endian の 64 ビット Linux、libbpf 1.x のラン�
 ```sh
 export PATH="$HOME/.local/opt/melocore-spinel/bin:$PATH"
 cd examples/exec_count  # リポジトリ直下から実行
+make generate
 spin build
 sudo ./build/bin/exec_count
 ```
@@ -35,7 +36,7 @@ spin build
 
 生成器は libbpf で ELF と BTF を開き、map 名、要素型、配列長、変数名、ローダーが解決した .rodata オフセットを読みます。生成したアプリは Spinel FFI から libbpf を呼びます。オブジェクトの内容に対応する ELF を `bpf/<sha256>/` に保存してから、スケルトンをアトミックに差し替えます。再生成時は編集済みの `bin/*.rb` と `spin.toml` を保持します。実行ファイルはビルド時のプロジェクト内の ELF パスを参照するため、移設後は再ビルドしてください。
 
-同梱の BPF ソースを編集したら、例のディレクトリで `make generate`、続いて `spin build` を実行します。BPF 対応 Clang と Linux/libbpf ヘッダが必要です。リポジトリには生成済みスケルトンと対応する ELF もあります。
+同梱の BPF ソースを編集したら、例のディレクトリで `make generate`、続いて `spin build` を実行します。BPF 対応 Clang と Linux/libbpf ヘッダが必要です。初回もこの手順で BPF ソースから ELF を生成します。
 
 ## 明示的にロードする
 
@@ -59,6 +60,7 @@ end
 リポジトリ直下から実行します。親 TGID による絞り込み、u64 の読み書き、close 後の map アクセス、ブロック内の例外発生時の FD 解放を検証します。
 
 ```sh
+make -C examples/exec_count generate
 mkdir -p build
 spinel -I . examples/exec_count/test/lifecycle.rb -o build/lifecycle
 sudo ./build/lifecycle
