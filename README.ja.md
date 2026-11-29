@@ -34,7 +34,9 @@ sudo ./build/bin/exec_count all 10
 
 ## 生成と再生成
 
-生成時は CRuby と標準ライブラリ Fiddle、ERB を使用します。リポジトリ直下で次を実行します。
+生成器は Spinel でコンパイルし、FFI から libbpf を直接呼びます。`spin build` で作成した `build/bin/melocore` を、互換性のあるアーキテクチャ、libc、libbpf 1.x を持つ Linux 環境に配布できます。生成処理はこの実行ファイル内で完結します。生成したアプリのビルドには Spinel を使います。
+
+既存の BPF オブジェクトからアプリを生成してビルドするには、リポジトリ直下で次を実行します。
 
 ```sh
 spin build
@@ -42,6 +44,8 @@ build/bin/melocore gen path/to/example.bpf.o --out spike/example
 cd spike/example
 spin build
 ```
+
+チェックアウト内でビルドした CLI は、新規アプリの `spin.toml` に Melocore ランタイムへのローカルパスを設定します。単体で配布した CLI はプロジェクトの Git URL を設定し、アプリのビルド時に Spin が依存を解決します。同梱例で配布版を使う場合は `make generate MELOCORE=/path/to/melocore` を実行します。
 
 生成器は libbpf で ELF と BTF を開き、map 名、要素型、配列長、変数名、ローダーが解決した .rodata オフセットを読みます。生成したアプリは Spinel FFI から libbpf を呼びます。例では次の 2 ファイルを生成します。
 
