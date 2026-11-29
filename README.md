@@ -34,7 +34,12 @@ cd spike/example
 spin build
 ```
 
-生成器は libbpf で ELF と BTF を開き、map 名、要素型、配列長、変数名、ローダーが解決した .rodata オフセットを読みます。生成したアプリは Spinel FFI から libbpf を呼びます。オブジェクトの内容に対応する ELF を `bpf/<sha256>/` に保存してから、スケルトンをアトミックに差し替えます。再生成時は編集済みの `bin/*.rb` と `spin.toml` を保持します。実行ファイルはビルド時のプロジェクト内の ELF パスを参照するため、移設後は再ビルドしてください。
+生成器は libbpf で ELF と BTF を開き、map 名、要素型、配列長、変数名、ローダーが解決した .rodata オフセットを読みます。生成したアプリは Spinel FFI から libbpf を呼びます。例では次の 2 ファイルを生成します。
+
+- `generated/exec_count.rb` に `ExecCount.open`、`run`、map と設定のアクセサを生成します。
+- `generated/embedded/exec_count/<sha256>.rb` に ELF の全バイトを Ruby のバイナリ文字列として生成します。このファイルは Git の管理対象外で、初回の `make generate` で作成されます。
+
+生成器はバイト列のファイルを先に書き、対応するファイルを読み込むスケルトンに差し替えます。再生成時は編集済みの `bin/*.rb` と `spin.toml` を保持します。`spin build` で ELF が実行ファイルに組み込まれ、実行時には libbpf の `bpf_object__open_mem` で開きます。対応する Linux カーネルと libbpf がある環境には、ビルドした実行ファイルだけを配布できます。
 
 同梱の BPF ソースを編集したら、例のディレクトリで `make generate`、続いて `spin build` を実行します。BPF 対応 Clang と Linux/libbpf ヘッダが必要です。初回もこの手順で BPF ソースから ELF を生成します。
 

@@ -4,6 +4,7 @@ module Melocore
 
   ffi_lib "bpf"
   ffi_func :bpf_object__open_file, [:str, :ptr], :ptr
+  ffi_func :bpf_object__open_mem, [:binstr, :size_t, :ptr], :ptr
   ffi_func :bpf_object__close, [:ptr], :void
   ffi_func :libbpf_get_error, [:ptr], :long
   ffi_func :bpf_object__load, [:ptr], :int
@@ -33,10 +34,14 @@ class MelocoreLink
 end
 
 class MelocoreSession
-  def initialize(path)
-    @object = Melocore.bpf_object__open_file(path, nil)
+  def initialize(name, elf: nil)
+    @object = if elf.nil?
+                Melocore.bpf_object__open_file(name, nil)
+              else
+                Melocore.bpf_object__open_mem(elf, elf.bytesize, nil)
+              end
     rc = Melocore.libbpf_get_error(@object)
-    Melocore.check("open #{path}", rc)
+    Melocore.check("open #{name}", rc)
     @state = :open
     @links = []
   end
