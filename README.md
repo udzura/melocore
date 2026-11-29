@@ -75,6 +75,12 @@ Omitting a keyword argument to `run` preserves the initial value from the BPF pr
 
 The prototype supports programs that libbpf can attach with `bpf_program__attach`, `u32` fields in `.rodata`, and array maps with `u32` keys and `u64` values. Use lowercase snake_case names for Ruby accessors. The generator reports unsupported user-defined maps and `.rodata` types as errors.
 
+## Test skeleton generation
+
+Run `test/generator/run.sh` on Linux with Spinel, Clang with the BPF target, and the development headers listed above. It compiles each C fixture, runs the generator, compares the generated skeleton with the expected Ruby, and checks the embedded bytes against the compiled object using Spinel. These checks run without BPF privileges.
+
+To cover another map or section, add `test/generator/<name>.bpf.c` and a matching `<name>.rb.in` with the expected skeleton. Use `@ELF_SHA256@` for the digest of the object built during the test. For a rejected input, supply `<name>.error` with the expected diagnostic instead.
+
 ## Run the Linux integration test
 
 Run these commands from the repository root. The test checks parent TGID filtering, `u64` reads and writes, map access after `close`, and file descriptor cleanup when the block raises an exception.

@@ -73,6 +73,12 @@ end
 
 試作の対象は libbpf が `bpf_program__attach` でアタッチできるプログラム、u32 の .rodata フィールド、u32 キーと u64 値の ARRAY map です。Ruby アクセサには小文字の snake_case 名を使います。生成器は対象外の通常 map や .rodata 型をエラーとして報告します。
 
+## スケルトン生成のテスト
+
+Linux 上で `test/generator/run.sh` を実行します。Spinel、BPF 対応 Clang、上記の開発用ヘッダを使います。各 C フィクスチャをコンパイルして生成 CLI に渡し、生成したスケルトンと期待する Ruby を比較します。さらに Spinel で埋め込みバイト列と元のオブジェクトの一致を確認します。一般ユーザー権限で実行できます。
+
+map や section のケースを追加するには、`test/generator/<name>.bpf.c` と期待するスケルトン `<name>.rb.in` を置きます。`@ELF_SHA256@` はテスト時に生成したオブジェクトのハッシュに置換されます。入力を拒否するケースでは、期待するエラーを `<name>.error` に書きます。
+
 ## 実機テスト
 
 リポジトリ直下から実行します。親 TGID による絞り込み、u64 の読み書き、close 後の map アクセス、ブロック内の例外発生時の FD 解放を検証します。
