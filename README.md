@@ -21,7 +21,14 @@ spin build
 sudo ./build/bin/exec_count
 ```
 
-出力は `1` です。例は `sched_process_exec` にアタッチし、CO-RE で読み取った親の TGID が Ruby プロセスの PID と一致する exec を数えます。ブロックを抜けるとデタッチします。BPF 操作が許可された環境では `spin run` でも実行できます。
+引数なし、または `true` を指定すると、自分の子プロセスとして `/usr/bin/true` を1回起動し、`1` を出力します。`all` を指定すると、マシン全体で観測期間中に成功した exec の合計を出力します。観測時間は正の整数秒で指定でき、既定は5秒です。
+
+```sh
+sudo ./build/bin/exec_count true
+sudo ./build/bin/exec_count all 10
+```
+
+どちらのモードも `sched_process_exec` にアタッチします。`true` は親 TGID を Ruby プロセスの PID に絞り、`all` はすべての親 TGID を対象にします。
 
 ## 生成と再生成
 
