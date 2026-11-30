@@ -24,7 +24,7 @@ project="$work/starter"
     sha256sum src/starter.bpf.c spin.toml bin/starter.rb Makefile .gitignore > "$work/owned.sha256"
     "$cli" init .
     make generate MELOCORE="$cli"
-    grep -Fq 'MelocoreCounterArray.new(@session, "exec_count", 2)' generated/starter.rb
+    grep -Fq 'MelocoreArrayMap.new(@session, "exec_count", 2)' generated/starter.rb
     sha256sum -c "$work/owned.sha256"
 )
 

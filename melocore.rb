@@ -106,7 +106,7 @@ class MelocoreSession
   end
 end
 
-class MelocoreCounterArray
+class MelocoreArrayMap
   def initialize(session, name, entries)
     @session = session
     @name = name
@@ -137,3 +137,6 @@ class MelocoreCounterArray
     Melocore.check("update #{@name}", Melocore.bpf_map__update_elem(map, key, 4, value, 8, 0))
   end
 end
+
+# Used by previously generated skeletons.
+MelocoreCounterArray = MelocoreArrayMap

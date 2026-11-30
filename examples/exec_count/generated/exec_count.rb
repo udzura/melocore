@@ -8,7 +8,7 @@ class ExecCountMaps
   end
 
   def exec_count
-    MelocoreCounterArray.new(@session, "exec_count", 1)
+    MelocoreArrayMap.new(@session, "exec_count", 1)
   end
 end
 
