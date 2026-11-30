@@ -8,6 +8,11 @@ def emit
   raise "getpgid failed" if LibC.getpgid(0) < 0
 end
 
+def assert_binary_string(record)
+  raise "expected a String" unless record.is_a?(String)
+  raise "expected ASCII-8BIT, got #{record.encoding}" unless record.encoding == Encoding::BINARY
+end
+
 RingEvents.open do |bpf|
   begin
     bpf.maps.events.poll(timeout_ms: 0) { raise "unexpected record" }
@@ -28,12 +33,16 @@ RingEvents.run(target_tgid: Process.pid) do |bpf|
   rescue ArgumentError
   end
   records = []
-  count = events.poll(timeout_ms: 0) { |bytes| records << bytes }
+  count = events.poll(timeout_ms: 0) do |bytes|
+    assert_binary_string(bytes)
+    records << bytes
+  end
   expected = ["\x00\xff\x01\x00".b, "\x02\x00".b]
   raise "unexpected records #{records.inspect}" unless count == 4 && records == expected * 2
 
   emit
   events.each_record do |bytes|
+    assert_binary_string(bytes)
     raise "unexpected first record" unless bytes == expected[0]
     break
   end
@@ -64,6 +73,9 @@ RingEvents.run(target_tgid: Process.pid) do |bpf|
   raise "lost record after handler raised" unless remaining == [expected[1]]
 
   bpf.close
+  raise "record contents changed after close" unless records == expected * 2
+  records[0].setbyte(0, 42)
+  raise "records share mutable storage" unless records[2] == expected[0]
   begin
     events.poll(timeout_ms: 0) { raise "unexpected record" }
     raise "poll after close succeeded"
