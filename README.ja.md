@@ -96,6 +96,19 @@ end
 
 C 側で `SEC("kprobe/vfs_read")` と `SEC("kretprobe/vfs_read")` を指定すると、生成したクラスの `run` で関数の入口と復帰にアタッチできます。低レベル API の `load!` と `attach!` も利用できます。実行するカーネルが kprobe をサポートし、対象シンボルがプローブ可能であることが必要です。[テスト用の BPF プログラム](test/generator/read_probes.bpf.c) は TGID を絞り、入口と復帰を別々に数えます。
 
+### fentry / fexit で関数の引数と戻り値を読む
+
+[read_bytes の例](examples/read_bytes/src/read_bytes.bpf.c) は、`SEC("fentry/vfs_read")` で要求バイト数を、`SEC("fexit/vfs_read")` で実際に読めたバイト数とエラー回数を集計します。短い read なら実際に読めた分だけを加算し、EOF は 0 バイト、負の戻り値はエラー1回として扱います。対象を TGID で絞り、サイズと戻り値だけを観測します。
+
+```sh
+cd examples/read_bytes
+make generate
+spin build
+sudo ./build/bin/read_bytes "$$"
+```
+
+この例では呼び出し元のシェルを5秒間観測します。読み込み中のプロセスの PID を渡すと、そのプロセスの集計が得られます。Ruby 側の呼び出しは `ReadBytes.run(target_tgid: pid)` です。実行先には対象関数の BTF と、その関数への BPF trampoline アタッチをサポートするカーネルが必要です。C 側のプローブ引数は対象関数のシグネチャに合わせ、終了プローブでは最後の引数で戻り値を受け取ります。
+
 ## スケルトン生成のテスト
 
 Linux 上で `test/generator/run.sh` を実行します。Spinel、BPF 対応 Clang、上記の開発用ヘッダを使います。各 C フィクスチャをコンパイルして生成 CLI に渡し、生成したスケルトンと期待する Ruby を比較します。さらに Spinel で埋め込みバイト列と元のオブジェクトの一致を確認します。一般ユーザー権限で実行できます。
@@ -104,4 +117,4 @@ map や section のケースを追加するには、`test/generator/<name>.bpf.c
 
 ## 実機テスト
 
-リポジトリ直下で `test/integration/run.sh` を実行します。一般ユーザーでビルドし、BPF を使用するテスト実行ファイルだけ sudo で起動します。exec カウンタのライフサイクル、HASH の操作と UID 別の集計を検証し、さらにテストプロセスからの3回の read を `vfs_read` の入口・復帰でそれぞれ観測します。
+リポジトリ直下で `test/integration/run.sh` を実行します。一般ユーザーでビルドし、BPF を使用するテスト実行ファイルだけ sudo で起動します。exec カウンタのライフサイクル、HASH の操作と UID 別の集計を検証し、さらにテストプロセスからの3回の read を `vfs_read` の入口・復帰でそれぞれ観測します。 fentry / fexit のテストでは、短い read・EOF・失敗を発生させて要求バイト数・実際に読めたバイト数・エラー回数を検証します。

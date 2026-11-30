@@ -5,10 +5,10 @@ cd "$(dirname "$0")/../.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-for example_test in exec_count/test/lifecycle exec_by_uid/test/hash_map; do
+for example_test in exec_count/test/lifecycle exec_by_uid/test/hash_map read_bytes/test/trampoline; do
     make -C "examples/${example_test%%/*}" generate
-    spinel -I . "examples/$example_test.rb" -o "$work/check_map"
-    sudo "$work/check_map"
+    spinel -I . "examples/$example_test.rb" -o "$work/check_example"
+    sudo "$work/check_example"
 done
 
 # Verify fixed entry and return probes against the running kernel.

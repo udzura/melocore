@@ -98,6 +98,19 @@ For a `HASH<u32, u64>`, `map[key]` returns the value or `nil` for a missing key.
 
 Use `SEC("kprobe/vfs_read")` and `SEC("kretprobe/vfs_read")` in C to select a fixed function's entry and return. The generated Ruby class attaches both programs with `run`, or explicitly with `load!` and `attach!`. The running kernel must support kprobes and allow probing the named symbol. The [paired probe fixture](test/generator/read_probes.bpf.c) filters by TGID and counts each hook separately.
 
+### Read function arguments and return values with fentry/fexit
+
+The [read_bytes example](examples/read_bytes/src/read_bytes.bpf.c) uses a pair of BPF trampolines on `vfs_read`. At `SEC("fentry/vfs_read")` it sums the requested byte count. At `SEC("fexit/vfs_read")` it sums positive return values and counts errors separately. A short read therefore contributes fewer returned bytes than requested, and EOF contributes zero. The probes filter on the selected process's TGID and read only sizes and return codes.
+
+```sh
+cd examples/read_bytes
+make generate
+spin build
+sudo ./build/bin/read_bytes "$$"
+```
+
+This observes the invoking shell for five seconds. Pass the PID of a process actively reading data for a more useful sample. The Ruby application uses `ReadBytes.run(target_tgid: pid)`. The target kernel must expose BTF for the function and support attaching BPF trampolines to it. The typed C probe parameters must match the target signature, with the return value in the final parameter of the exit probe.
+
 ## Test skeleton generation
 
 Run `test/generator/run.sh` on Linux with Spinel, Clang with the BPF target, and the development headers listed above. It compiles each C fixture, runs the generator, compares the generated skeleton with the expected Ruby, and checks the embedded bytes against the compiled object using Spinel. These checks run without BPF privileges.
@@ -106,4 +119,4 @@ To cover another map or section, add `test/generator/<name>.bpf.c` and a matchin
 
 ## Run the Linux integration tests
 
-Run `test/integration/run.sh` from the repository root. It builds as the current user and invokes the test executables with sudo for BPF access. It checks the exec counter's lifecycle, hash operations and UID aggregation, then issues three reads from the test process and checks that both probes on `vfs_read` observed all three.
+Run `test/integration/run.sh` from the repository root. It builds as the current user and invokes the test executables with sudo for BPF access. It checks the exec counter's lifecycle, hash operations and UID aggregation, then issues three reads from the test process and checks that both probes on `vfs_read` observed all three. The trampoline test checks requested bytes, returned bytes, and error counts for a short read, EOF, and a failed read.
