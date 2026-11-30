@@ -41,6 +41,16 @@ class MelocoreRingBuffer
       Melocore.ring_buffer__free(@handle) if @handle != nil
       @handle = nil
     end
+    @session.ring_registry.unregister(self)
+  end
+
+  def open_ring_buffer(&handler)
+    raise ArgumentError, "open_ring_buffer requires a block" unless handler
+    @mutex.synchronize do
+      raise Melocore::StateError, "ring buffer is closed" if @closed
+      @session.ring_registry.register(self, map_fd, handler)
+    end
+    self
   end
 
   def poll(timeout_ms: 100)
@@ -69,14 +79,17 @@ class MelocoreRingBuffer
 
   private
 
+  def map_fd
+    fd = Melocore.bpf_map__fd(@session.loaded_map(@name))
+    Melocore.check("fd #{@name}", fd)
+    fd
+  end
+
   def read_record(timeout)
     @mutex.synchronize do
       raise Melocore::StateError, "ring buffer is closed" if @closed
       if @handle == nil
-        map = @session.loaded_map(@name)
-        fd = Melocore.bpf_map__fd(map)
-        Melocore.check("fd #{@name}", fd)
-        @handle = Melocore.ring_buffer__new(fd, method(:melocore_ring_sample), nil, nil)
+        @handle = Melocore.ring_buffer__new(map_fd, method(:melocore_ring_sample), nil, nil)
         Melocore.check("open ring buffer #{@name}", Melocore.libbpf_get_error(@handle))
       end
       rc = if timeout.zero?

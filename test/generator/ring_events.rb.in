@@ -2,13 +2,18 @@
 require "melocore"
 require_relative "embedded/ring_events/@ELF_SHA256@"
 
-class RingEventsMaps
-  def initialize(session)
-    @session = session
+class RingEventsMaps < MelocoreRingBufferMaps
+
+  def notices
+    @session.ring_buffer("notices", 65536)
   end
 
   def events
     @session.ring_buffer("events", 65536)
+  end
+
+  def map_ring_buffer_consume
+    MelocoreArrayMap.new(@session, "ring_buffer_consume", 1)
   end
 end
 

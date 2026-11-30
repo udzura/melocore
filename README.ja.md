@@ -106,7 +106,19 @@ puts "#{count} records"
 
 `poll` は最初のレコードを指定時間まで待ち、読み出せるレコードを順にブロックへ渡して件数を返します。空のままタイムアウトすると `0` 件です。待ち時間の既定値は 100 ms で、`timeout_ms: 0` なら即時に確認できます。連続して観測するときは `events.each_record { |bytes| ... }` を使います。ブロックを `break` や例外で抜けた後も、続きのレコードを次のポーリングで読めます。セッションを閉じると読み取り用のリソースも解放されます。
 
-[BPF フィクスチャ](test/generator/ring_events.bpf.c) は対象のシステムコールが呼ばれるたびに長さの異なる2件を送ります。[Ruby の実機テスト](test/integration/ring_events.rb) で両方の読み方を確認できます。
+複数の ringbuf を一緒に待つには、ロード後に各 map の `open_ring_buffer` でブロックを登録し、`bpf.maps` に対して `ring_buffer_poll` または `ring_buffer_consume` を呼びます。登録はセッションに紐づくので、`bpf.maps` を呼び直しても同じブロックが使われます。
+
+```ruby
+bpf.maps.events.open_ring_buffer  { |bytes| handle_event(bytes) }
+bpf.maps.notices.open_ring_buffer { |bytes| handle_notice(bytes) }
+
+count = bpf.maps.ring_buffer_poll(100)  # いずれかの map が読めるまで最大 100 ms 待つ
+count = bpf.maps.ring_buffer_consume    # 待たずに各 map の未読レコードを配送する
+```
+
+戻り値はブロックに渡した合計件数で、空なら `0` です。`ring_buffer_poll(0)` は即時確認、引数省略または `-1` は無期限待機です。ブロックは map ごとに 1 つで、再登録すると置き換わります。ブロックの例外は呼び出し元に伝わり、後続のレコードは次回読み出せます。登録がない状態でどちらかを呼ぶと `Melocore::StateError` になります。既存プロジェクトでは `make generate` でスケルトンを再生成すると `bpf.maps` の両メソッドを利用できます。BPF map 名がどちらかのメソッド名と重なる場合は、その map のアクセサに `map_` が付きます（重複が解消するまで繰り返します）。
+
+[BPF フィクスチャ](test/generator/ring_events.bpf.c) は対象のシステムコールに応じて 2 つの map にバイナリレコードを送ります。[Ruby の実機テスト](test/integration/ring_events.rb) で両方の読み方を確認できます。
 
 ## 固定のカーネル関数にアタッチする
 
