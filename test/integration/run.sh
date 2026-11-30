@@ -11,12 +11,14 @@ for example_test in exec_count/test/lifecycle exec_by_uid/test/hash_map read_byt
     sudo "$work/check_example"
 done
 
-# Verify fixed entry and return probes against the running kernel.
+# Build and run the standalone probe and ring buffer fixtures.
 multiarch=${MULTIARCH-$("${CC:-cc}" -print-multiarch)}
 includes=()
 if [[ -n $multiarch ]]; then includes+=("-I/usr/include/$multiarch"); fi
-"${CLANG:-clang}" -target bpfel -O2 -g "${includes[@]}" -c test/generator/read_probes.bpf.c -o "$work/read_probes.bpf.o"
-build/bin/melocore gen "$work/read_probes.bpf.o" --out "$work"
-cp test/integration/read_probes.rb "$work"
-spinel -I . "$work/read_probes.rb" -o "$work/check_probes"
-sudo "$work/check_probes"
+for name in read_probes ring_events; do
+    "${CLANG:-clang}" -target bpfel -O2 -g "${includes[@]}" -c "test/generator/$name.bpf.c" -o "$work/$name.bpf.o"
+    build/bin/melocore gen "$work/$name.bpf.o" --out "$work"
+    cp "test/integration/$name.rb" "$work"
+    spinel -I . "$work/$name.rb" -o "$work/check_$name"
+    sudo timeout 30 "$work/check_$name"
+done

@@ -75,7 +75,7 @@ end
 
 `run` のキーワード省略時は BPF 側の初期値を使います。`open` はロード前にブロックを呼びます。設定はロード前、map の読み書きはロード後に行います。順序違反と close 後のアクセスは `Melocore::StateError` になります。`close` は複数回呼べます。
 
-試作の対象は libbpf が `bpf_program__attach` でアタッチできるプログラム、u32 の .rodata フィールド、u32 キーと u64 値の ARRAY・HASH map です。Ruby アクセサには小文字の snake_case 名を使います。生成器は対象外の通常 map や .rodata 型をエラーとして報告します。
+試作の対象は libbpf が `bpf_program__attach` でアタッチできるプログラム、u32 の .rodata フィールド、u32 キーと u64 値の ARRAY・HASH map、RINGBUF map です。Ruby アクセサには小文字の snake_case 名を使います。生成器は対象外の通常 map や .rodata 型をエラーとして報告します。
 
 ## UID 別に exec を数える
 
@@ -91,6 +91,22 @@ end
 ```
 
 `HASH<u32, u64>` の `map[key]` は登録済みの値を返し、キーが存在しないときは `nil` を返します。`map[key] = value` は追加・更新、`map.delete(key)` は削除した値または `nil` を返します。その他のカーネルエラーは例外になります。ブロック付きの `each_pair` は観測したキーをカーネルの列挙順で各1回まで返します。列挙中にも更新されるため、値が変わったり一部のキーが抜けたりすることがあります。
+
+## ring buffer をポーリングする
+
+C 側で `BPF_MAP_TYPE_RINGBUF` の map を宣言し、イベントごとにレコードを書き込みます。map 名が `events` なら、`load!` 後に Ruby 側の `bpf.maps.events` から読み出せます。レコードの形式は BPF 側で決めます。Ruby にはレコードごとに独立したバイナリ文字列が渡り、途中の NUL も保持されます。
+
+```ruby
+events = bpf.maps.events
+count = events.poll(timeout_ms: 250) do |bytes|
+  puts bytes.unpack1("H*")
+end
+puts "#{count} records"
+```
+
+`poll` は最初のレコードを指定時間まで待ち、読み出せるレコードを順にブロックへ渡して件数を返します。空のままタイムアウトすると `0` 件です。待ち時間の既定値は 100 ms で、`timeout_ms: 0` なら即時に確認できます。連続して観測するときは `events.each_record { |bytes| ... }` を使います。ブロックを `break` や例外で抜けた後も、続きのレコードを次のポーリングで読めます。セッションを閉じると読み取り用のリソースも解放されます。
+
+[BPF フィクスチャ](test/generator/ring_events.bpf.c) は対象のシステムコールが呼ばれるたびに長さの異なる2件を送ります。[Ruby の実機テスト](test/integration/ring_events.rb) で両方の読み方を確認できます。
 
 ## 固定のカーネル関数にアタッチする
 
