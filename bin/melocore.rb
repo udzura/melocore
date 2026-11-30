@@ -1,9 +1,19 @@
 #!/usr/bin/env -S spinel -E
+require_relative "../melocore/project"
 require_relative "../melocore/generate"
 
-abort "usage: melocore gen NAME.bpf.o --out DIR" unless ARGV.size == 4 && ARGV[0] == "gen" && ARGV[2] == "--out"
+usage = "usage: melocore init DIR\n       melocore gen NAME.bpf.o [--out DIR]"
 begin
-  generate(ARGV[1], ARGV[3])
+  case ARGV[0]
+  when "init"
+    abort usage unless ARGV.size == 2
+    init_project(ARGV[1])
+  when "gen"
+    abort usage unless ARGV.size == 2 || (ARGV.size == 4 && ARGV[2] == "--out")
+    generate(ARGV[1], ARGV.fetch(3, "."))
+  else
+    abort usage
+  end
 rescue StandardError => e
   abort "melocore: #{e.message}"
 end

@@ -1,0 +1,75 @@
+require "fileutils"
+require "pathname"
+require_relative "program_name"
+
+def runtime_dependency(target)
+  # A checkout build lives in build/bin. A distributed binary uses the published repository.
+  root = File.expand_path("../..", File.dirname(File.realpath("/proc/self/exe")))
+  if File.file?(File.join(root, "melocore.rb")) && File.file?(File.join(root, "spin.toml"))
+    dep = Pathname.new(root).relative_path_from(Pathname.new(target)).to_s
+    "{ path = #{dep.dump} }"
+  else
+    '{ git = "https://github.com/udzura/melocore.git" }'
+  end
+end
+
+def create_once(path, content)
+  File.open(path, "wx") { |file| file.write(content) }
+rescue Errno::EEXIST
+  # Existing project files belong to the user after initialization.
+end
+
+def init_project(out)
+  target = File.expand_path(out)
+  name = File.basename(target)
+  klass = program_class(name)
+  FileUtils.mkdir_p(File.join(target, "bin"))
+  FileUtils.mkdir_p(File.join(target, "src"))
+  create_once(File.join(target, "spin.toml"), "[dependencies]\nmelocore = #{runtime_dependency(target)}\n")
+  create_once(File.join(target, ".gitignore"), "build/\n*.bpf.o\ngenerated/embedded/\n")
+  create_once(File.join(target, "bin", "#{name}.rb"), <<~APP)
+    require_relative "../generated/#{name}"
+
+    #{klass}.run do |bpf|
+      sleep 1
+      puts bpf.maps.exec_count[0]
+    end
+  APP
+  create_once(File.join(target, "src", "#{name}.bpf.c"), <<~C)
+    #include <linux/bpf.h>
+    #include <bpf/bpf_helpers.h>
+
+    struct {
+        __uint(type, BPF_MAP_TYPE_ARRAY);
+        __uint(max_entries, 1);
+        __type(key, __u32);
+        __type(value, __u64);
+    } exec_count SEC(".maps");
+
+    SEC("tracepoint/sched/sched_process_exec")
+    int count_exec(void *ctx)
+    {
+        __u32 key = 0;
+        __u64 *count = bpf_map_lookup_elem(&exec_count, &key);
+        if (count)
+            __sync_fetch_and_add(count, 1);
+        return 0;
+    }
+
+    char LICENSE[] SEC("license") = "GPL";
+  C
+  create_once(File.join(target, "Makefile"), <<~MAKE)
+    CLANG ?= clang
+    MULTIARCH ?= $(shell $(CC) -print-multiarch)
+    MELOCORE ?= melocore
+    OBJECT = build/#{name}.bpf.o
+
+    .PHONY: generate
+    generate: $(OBJECT)
+    \t"$(MELOCORE)" gen $(OBJECT)
+
+    $(OBJECT): src/#{name}.bpf.c
+    \tmkdir -p build
+    \t$(CLANG) -O2 -g -fdebug-compilation-dir=. -target bpfel $(if $(MULTIARCH),-I/usr/include/$(MULTIARCH)) -c $< -o $@
+  MAKE
+end

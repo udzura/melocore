@@ -38,16 +38,20 @@ Both modes attach to the `sched_process_exec` tracepoint. The `true` mode filter
 
 The generator is a Spinel executable that reads ELF and BTF data through libbpf. Build it once with `spin build` and distribute `build/bin/melocore` to Linux systems with a compatible architecture, libc, and libbpf 1.x. Generation runs entirely inside the executable. Building the generated application requires Spinel.
 
-To generate and build an application from an existing BPF object, start at the repository root:
+From the repository root, build the CLI and initialize a project once. Use a snake_case directory name. In an existing project directory, you can also run `melocore init .`.
 
 ```sh
 spin build
-build/bin/melocore gen path/to/example.bpf.o --out spike/example
+export PATH="$PWD/build/bin:$PATH"
+melocore init spike/example
 cd spike/example
+make generate
 spin build
 ```
 
-A CLI built in the checkout creates a local path dependency on the Melocore runtime. When the CLI is distributed on its own, new applications use the project's Git URL in `spin.toml`. Spin resolves this dependency when it builds the application. To run the example with a distributed generator, use `make generate MELOCORE=/path/to/melocore`.
+`init` creates `spin.toml`, `bin/example.rb`, `src/example.bpf.c`, a Makefile, and a Git ignore file. Existing files are preserved. After editing the BPF source, repeat `make generate` and `spin build`. The Makefile compiles the C source and calls `melocore gen build/example.bpf.o`. With a prebuilt object you can also run `melocore gen path/to/example.bpf.o --out DIR` directly. The output directory defaults to the current directory. `gen` writes only under `generated/`. It also works in projects with their own build system.
+
+When initializing a project, a CLI built in the checkout creates a local path dependency on the Melocore runtime. When the CLI is distributed on its own, new applications use the project's Git URL in `spin.toml`. Spin resolves this dependency when it builds the application. To run the example with a distributed generator, use `make generate MELOCORE=/path/to/melocore`.
 
 The generator opens the ELF object with libbpf and uses its BTF metadata to read map names, element types, array lengths, variable names, and the offsets that the loader resolves for `.rodata` fields. The generated application calls libbpf through Spinel FFI. For the exec counter, the generator writes two Ruby files:
 

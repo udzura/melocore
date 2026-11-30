@@ -36,14 +36,18 @@ sudo ./build/bin/exec_count all 10
 
 生成器は Spinel でコンパイルし、FFI から libbpf を直接呼びます。`spin build` で作成した `build/bin/melocore` を、互換性のあるアーキテクチャ、libc、libbpf 1.x を持つ Linux 環境に配布できます。生成処理はこの実行ファイル内で完結します。生成したアプリのビルドには Spinel を使います。
 
-既存の BPF オブジェクトからアプリを生成してビルドするには、リポジトリ直下で次を実行します。
+リポジトリ直下で CLI をビルドし、初回に `init` でプロジェクトを作成します。ディレクトリ名には snake_case を使います。既存のプロジェクトディレクトリでは `melocore init .` も使えます。
 
 ```sh
 spin build
-build/bin/melocore gen path/to/example.bpf.o --out spike/example
+export PATH="$PWD/build/bin:$PATH"
+melocore init spike/example
 cd spike/example
+make generate
 spin build
 ```
+
+`init` は `spin.toml`、`bin/example.rb`、`src/example.bpf.c`、Makefile、`.gitignore` を用意します。既存のファイルは保持します。BPF の C ソースを編集したら、`make generate` と `spin build` を繰り返します。Makefile は C をコンパイルして `melocore gen build/example.bpf.o` を実行します。コンパイル済みのオブジェクトがあれば `melocore gen path/to/example.bpf.o --out DIR` を直接実行できます。出力先の既定はカレントディレクトリです。`gen` の書き込み先は `generated/` 配下だけなので、既存のビルドシステムにも組み込めます。
 
 チェックアウト内でビルドした CLI は、新規アプリの `spin.toml` に Melocore ランタイムへのローカルパスを設定します。単体で配布した CLI はプロジェクトの Git URL を設定し、アプリのビルド時に Spin が依存を解決します。同梱例で配布版を使う場合は `make generate MELOCORE=/path/to/melocore` を実行します。
 

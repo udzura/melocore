@@ -1,20 +1,9 @@
 require "digest"
 require "fileutils"
-require "pathname"
 require "tempfile"
+require_relative "program_name"
 require_relative "btf"
 require_relative "skeleton"
-
-def runtime_dependency(target)
-  # A checkout build lives in build/bin. A distributed binary uses the published repository.
-  root = File.expand_path("../..", File.dirname(File.realpath("/proc/self/exe")))
-  if File.file?(File.join(root, "melocore.rb")) && File.file?(File.join(root, "spin.toml"))
-    dep = Pathname.new(root).relative_path_from(Pathname.new(target)).to_s
-    "{ path = #{dep.dump} }"
-  else
-    '{ git = "https://github.com/udzura/melocore.git" }'
-  end
-end
 
 def atomic_write(path, data)
   Tempfile.create(".melocore-", File.dirname(path)) do |file|
@@ -24,12 +13,6 @@ def atomic_write(path, data)
     file.close
     File.rename(file.path, path)
   end
-end
-
-def create_once(path, content)
-  File.open(path, "wx") { |file| file.write(content) }
-rescue Errno::EEXIST
-  # The manifest and application belong to the user after the first generation.
 end
 
 # Adjacent literals form one string, including embedded NUL bytes.
@@ -51,9 +34,8 @@ end
 
 def generate(source, out)
   name = File.basename(source).delete_suffix(".bpf.o")
-  raise "expected a snake_case.bpf.o filename" unless File.basename(source) == "#{name}.bpf.o" && /\A[a-z][a-z0-9]*(?:_[a-z0-9]+)*\z/.match?(name)
-  klass = name.split("_").map(&:capitalize).join
-  raise "reserved class name #{klass}" if Object.const_defined?(klass) || klass.start_with?("Melocore")
+  raise "expected a .bpf.o filename" unless File.basename(source) == "#{name}.bpf.o"
+  klass = program_class(name)
   bytes = File.binread(source)
   raise "expected a little-endian BPF ELF" unless bytes.bytesize >= 20 && bytes.start_with?("\x7fELF".b) && bytes.getbyte(5) == 1 && bytes.byteslice(18, 2).unpack1("v") == 247
   obj = Btf.bpf_object__open_mem(bytes, bytes.bytesize, nil)
@@ -73,16 +55,6 @@ def generate(source, out)
   target = File.expand_path(out)
   elf_path = File.join(target, "generated", "#{elf_feature}.rb")
   FileUtils.mkdir_p(File.dirname(elf_path))
-  FileUtils.mkdir_p(File.join(target, "bin"))
   atomic_write(elf_path, embedded_elf(klass, bytes))
   atomic_write(File.join(target, "generated", "#{name}.rb"), skeleton)
-  create_once(File.join(target, "spin.toml"), "[dependencies]\nmelocore = #{runtime_dependency(target)}\n")
-  create_once(File.join(target, "bin", "#{name}.rb"), <<~APP)
-    require_relative "../generated/#{name}"
-
-    #{klass}.run do |bpf|
-      sleep 1
-      #{maps.empty? ? 'puts "Observation finished"' : "puts bpf.maps.#{maps.keys.first}[0]"}
-    end
-  APP
 end
