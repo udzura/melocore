@@ -1,5 +1,14 @@
 # libbpf resolves ELF relocations in DATASEC offsets when opening the object.
 module Btf
+  class MapDefinition
+    attr_reader :ruby_class, :entries
+
+    def initialize(ruby_class, entries)
+      @ruby_class = ruby_class
+      @entries = entries
+    end
+  end
+
   ffi_lib "bpf"
   ffi_func :bpf_object__open_mem, [:binstr, :size_t, :ptr], :ptr
   ffi_func :libbpf_get_error, [:ptr], :long
@@ -37,10 +46,16 @@ module Btf
     while map != nil
       if Btf.bpf_map__is_internal(map) == 0
         name = identifier(Btf.bpf_map__name(map))
-        unless Btf.bpf_map__type(map) == 2 && unsigned?(btf, Btf.bpf_map__btf_key_type_id(map), 4) && unsigned?(btf, Btf.bpf_map__btf_value_type_id(map), 8)
-          raise "#{name}: expected ARRAY<u32, u64>"
+        type = Btf.bpf_map__type(map)
+        ruby_class = case type
+                     when 1 then "MelocoreHashMap"
+                     when 2 then "MelocoreArrayMap"
+                     else raise "#{name}: unsupported BPF map type #{type}"
+                     end
+        unless unsigned?(btf, Btf.bpf_map__btf_key_type_id(map), 4) && unsigned?(btf, Btf.bpf_map__btf_value_type_id(map), 8)
+          raise "#{name}: expected u32 key and u64 value"
         end
-        maps[name] = Btf.bpf_map__max_entries(map)
+        maps[name] = MapDefinition.new(ruby_class, Btf.bpf_map__max_entries(map))
       end
       map = Btf.bpf_object__next_map(obj, map)
     end
