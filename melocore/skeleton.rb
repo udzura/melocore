@@ -9,8 +9,8 @@ def render_skeleton(name, klass, elf_feature, maps, fields)
         @session = session
       end
   RUBY
-  maps.each do |map, entries|
-    source << "\n  def #{map}\n    MelocoreArrayMap.new(@session, \"#{map}\", #{entries})\n  end\n"
+  maps.each do |map, definition|
+    source << "\n  def #{map}\n    #{definition.ruby_class}.new(@session, \"#{map}\", #{definition.entries})\n  end\n"
   end
   source << <<~RUBY
     end

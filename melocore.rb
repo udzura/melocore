@@ -2,6 +2,8 @@ module Melocore
   class StateError < RuntimeError
   end
 
+  ENOENT = 2
+
   ffi_lib "bpf"
   ffi_func :bpf_object__open_file, [:str, :ptr], :ptr
   ffi_func :bpf_object__open_mem, [:binstr, :size_t, :ptr], :ptr
@@ -10,11 +12,14 @@ module Melocore
   ffi_func :bpf_object__load, [:ptr], :int
   ffi_func :bpf_object__next_program, [:ptr, :ptr], :ptr
   ffi_func :bpf_program__attach, [:ptr], :ptr
+  ffi_func :bpf_program__section_name, [:ptr], :str
   ffi_func :bpf_program__name, [:ptr], :str
   ffi_func :bpf_link__destroy, [:ptr], :int
   ffi_func :bpf_object__find_map_by_name, [:ptr, :str], :ptr
   ffi_func :bpf_map__lookup_elem, [:ptr, :buffer_in, :size_t, :ptr, :size_t, :long], :int
   ffi_func :bpf_map__update_elem, [:ptr, :buffer_in, :size_t, :buffer_in, :size_t, :long], :int
+  ffi_func :bpf_map__lookup_and_delete_elem, [:ptr, :buffer_in, :size_t, :ptr, :size_t, :long], :int
+  ffi_func :bpf_map__get_next_key, [:ptr, :ptr, :ptr, :size_t], :int
   ffi_func :bpf_map__initial_value, [:ptr, :ptr], :ptr
   ffi_func :memcpy, [:ptr, :ptr, :size_t], :ptr
 
@@ -62,8 +67,9 @@ class MelocoreSession
       rc = Melocore.libbpf_get_error(link)
       if rc < 0
         name = Melocore.bpf_program__name(program)
+        section = Melocore.bpf_program__section_name(program)
         close
-        Melocore.check("attach #{name}", rc)
+        Melocore.check("attach #{name} (#{section})", rc)
       end
       @links << MelocoreLink.new(link)
       program = Melocore.bpf_object__next_program(@object, program)
@@ -106,7 +112,7 @@ class MelocoreSession
   end
 end
 
-class MelocoreArrayMap
+class MelocoreU32U64Map
   def initialize(session, name, entries)
     @session = session
     @name = name
@@ -114,18 +120,10 @@ class MelocoreArrayMap
   end
 
   def key_buffer(index)
-    raise IndexError, "array index #{index} out of bounds" unless index >= 0 && index < @entries
+    raise RangeError, "expected u32 key" unless index >= 0 && index <= 0xffffffff
     key = IO::Buffer.new(4)
     key.set_value(:u32, 0, index)
     key
-  end
-
-  def [](index)
-    key = key_buffer(index)
-    value = IO::Buffer.new(8)
-    map = @session.loaded_map(@name)
-    Melocore.check("lookup #{@name}", Melocore.bpf_map__lookup_elem(map, key, 4, value, 8, 0))
-    value.get_value(:u64, 0)
   end
 
   def []=(index, number)
@@ -135,6 +133,69 @@ class MelocoreArrayMap
     value.set_value(:u64, 0, number)
     map = @session.loaded_map(@name)
     Melocore.check("update #{@name}", Melocore.bpf_map__update_elem(map, key, 4, value, 8, 0))
+  end
+end
+
+class MelocoreArrayMap < MelocoreU32U64Map
+  def key_buffer(index)
+    raise IndexError, "array index #{index} out of bounds" unless index >= 0 && index < @entries
+    super(index)
+  end
+
+  def [](index)
+    key = key_buffer(index)
+    value = IO::Buffer.new(8)
+    map = @session.loaded_map(@name)
+    Melocore.check("lookup #{@name}", Melocore.bpf_map__lookup_elem(map, key, 4, value, 8, 0))
+    value.get_value(:u64, 0)
+  end
+end
+
+class MelocoreHashMap < MelocoreU32U64Map
+  def [](index)
+    key = key_buffer(index)
+    value = IO::Buffer.new(8)
+    map = @session.loaded_map(@name)
+    rc = Melocore.bpf_map__lookup_elem(map, key, 4, value, 8, 0)
+    return nil if rc == -Melocore::ENOENT
+    Melocore.check("lookup #{@name}", rc)
+    value.get_value(:u64, 0)
+  end
+
+  def delete(index)
+    key = key_buffer(index)
+    value = IO::Buffer.new(8)
+    map = @session.loaded_map(@name)
+    rc = Melocore.bpf_map__lookup_and_delete_elem(map, key, 4, value, 8, 0)
+    return nil if rc == -Melocore::ENOENT
+    Melocore.check("delete #{@name}", rc)
+    value.get_value(:u64, 0)
+  end
+
+  def each_pair
+    current = IO::Buffer.new(4)
+    following = IO::Buffer.new(4)
+    seen = {}
+    # A concurrently deleted cursor can restart traversal at the first key.
+    # Bound the walk and yield each observed key at most once.
+    @entries.times do |step|
+      map = @session.loaded_map(@name)
+      rc = if step.zero?
+             Melocore.bpf_map__get_next_key(map, nil, following, 4)
+           else
+             Melocore.bpf_map__get_next_key(map, current, following, 4)
+           end
+      break if rc == -Melocore::ENOENT
+      Melocore.check("iterate #{@name}", rc)
+      index = following.get_value(:u32, 0)
+      unless seen.key?(index)
+        seen[index] = true
+        number = self[index]
+        yield index, number unless number.nil?
+      end
+      current.set_value(:u32, 0, index)
+    end
+    self
   end
 end
 

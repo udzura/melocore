@@ -75,7 +75,26 @@ end
 
 `run` のキーワード省略時は BPF 側の初期値を使います。`open` はロード前にブロックを呼びます。設定はロード前、map の読み書きはロード後に行います。順序違反と close 後のアクセスは `Melocore::StateError` になります。`close` は複数回呼べます。
 
-試作の対象は libbpf が `bpf_program__attach` でアタッチできるプログラム、u32 の .rodata フィールド、u32 キーと u64 値の ARRAY map です。Ruby アクセサには小文字の snake_case 名を使います。生成器は対象外の通常 map や .rodata 型をエラーとして報告します。
+試作の対象は libbpf が `bpf_program__attach` でアタッチできるプログラム、u32 の .rodata フィールド、u32 キーと u64 値の ARRAY・HASH map です。Ruby アクセサには小文字の snake_case 名を使います。生成器は対象外の通常 map や .rodata 型をエラーとして報告します。
+
+## UID 別に exec を数える
+
+`examples/exec_by_uid` で `make generate && spin build` を実行します。`sudo ./build/bin/exec_by_uid` で5秒間観測し、exec が発生した UID と回数を表示します。
+
+```ruby
+ExecByUid.run do |bpf|
+  sleep 5
+  bpf.maps.exec_by_uid.each_pair do |uid, count|
+    puts "uid=#{uid} execs=#{count}"
+  end
+end
+```
+
+`HASH<u32, u64>` の `map[key]` は登録済みの値を返し、キーが存在しないときは `nil` を返します。`map[key] = value` は追加・更新、`map.delete(key)` は削除した値または `nil` を返します。その他のカーネルエラーは例外になります。ブロック付きの `each_pair` は観測したキーをカーネルの列挙順で各1回まで返します。列挙中にも更新されるため、値が変わったり一部のキーが抜けたりすることがあります。
+
+## 固定のカーネル関数にアタッチする
+
+C 側で `SEC("kprobe/vfs_read")` と `SEC("kretprobe/vfs_read")` を指定すると、生成したクラスの `run` で関数の入口と復帰にアタッチできます。低レベル API の `load!` と `attach!` も利用できます。実行するカーネルが kprobe をサポートし、対象シンボルがプローブ可能であることが必要です。[テスト用の BPF プログラム](test/generator/read_probes.bpf.c) は TGID を絞り、入口と復帰を別々に数えます。
 
 ## スケルトン生成のテスト
 
@@ -85,11 +104,4 @@ map や section のケースを追加するには、`test/generator/<name>.bpf.c
 
 ## 実機テスト
 
-リポジトリ直下から実行します。親 TGID による絞り込み、u64 の読み書き、close 後の map アクセス、ブロック内の例外発生時の FD 解放を検証します。
-
-```sh
-make -C examples/exec_count generate
-mkdir -p build
-spinel -I . examples/exec_count/test/lifecycle.rb -o build/lifecycle
-sudo ./build/lifecycle
-```
+リポジトリ直下で `test/integration/run.sh` を実行します。一般ユーザーでビルドし、BPF を使用するテスト実行ファイルだけ sudo で起動します。exec カウンタのライフサイクル、HASH の操作と UID 別の集計を検証し、さらにテストプロセスからの3回の read を `vfs_read` の入口・復帰でそれぞれ観測します。

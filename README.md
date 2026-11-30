@@ -77,7 +77,26 @@ end
 
 Omitting a keyword argument to `run` preserves the initial value from the BPF program. `open` yields before loading, so you can set configuration fields before `load!` and access maps after it. Operations performed out of order and access after `close` raise `Melocore::StateError`. You can call `close` more than once.
 
-The prototype supports programs that libbpf can attach with `bpf_program__attach`, `u32` fields in `.rodata`, and array maps with `u32` keys and `u64` values. Use lowercase snake_case names for Ruby accessors. The generator reports unsupported user-defined maps and `.rodata` types as errors.
+The prototype supports programs that libbpf can attach with `bpf_program__attach`, `u32` fields in `.rodata`, and array and hash maps with `u32` keys and `u64` values. Use lowercase snake_case names for Ruby accessors. The generator reports unsupported user-defined maps and `.rodata` types as errors.
+
+## Count execs by UID
+
+Build the `examples/exec_by_uid` project with `make generate && spin build`. Run `sudo ./build/bin/exec_by_uid` to observe five seconds of exec events and print the count for each UID.
+
+```ruby
+ExecByUid.run do |bpf|
+  sleep 5
+  bpf.maps.exec_by_uid.each_pair do |uid, count|
+    puts "uid=#{uid} execs=#{count}"
+  end
+end
+```
+
+For a `HASH<u32, u64>`, `map[key]` returns the value or `nil` for a missing key. `map[key] = value` inserts or replaces an entry. `map.delete(key)` returns the removed value or `nil`. Other kernel errors raise an exception. Block-form `each_pair` yields each observed key at most once, in kernel iteration order. Concurrent changes can affect values or cause keys to be missed.
+
+## Attach to a kernel function
+
+Use `SEC("kprobe/vfs_read")` and `SEC("kretprobe/vfs_read")` in C to select a fixed function's entry and return. The generated Ruby class attaches both programs with `run`, or explicitly with `load!` and `attach!`. The running kernel must support kprobes and allow probing the named symbol. The [paired probe fixture](test/generator/read_probes.bpf.c) filters by TGID and counts each hook separately.
 
 ## Test skeleton generation
 
@@ -85,13 +104,6 @@ Run `test/generator/run.sh` on Linux with Spinel, Clang with the BPF target, and
 
 To cover another map or section, add `test/generator/<name>.bpf.c` and a matching `<name>.rb.in` with the expected skeleton. Use `@ELF_SHA256@` for the digest of the object built during the test. For a rejected input, supply `<name>.error` with the expected diagnostic instead.
 
-## Run the Linux integration test
+## Run the Linux integration tests
 
-Run these commands from the repository root. The test checks parent TGID filtering, `u64` reads and writes, map access after `close`, and file descriptor cleanup when the block raises an exception.
-
-```sh
-make -C examples/exec_count generate
-mkdir -p build
-spinel -I . examples/exec_count/test/lifecycle.rb -o build/lifecycle
-sudo ./build/lifecycle
-```
+Run `test/integration/run.sh` from the repository root. It builds as the current user and invokes the test executables with sudo for BPF access. It checks the exec counter's lifecycle, hash operations and UID aggregation, then issues three reads from the test process and checks that both probes on `vfs_read` observed all three.
