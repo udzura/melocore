@@ -63,10 +63,14 @@ class MelocoreSession
   end
 
   def attach!
+    attach_programs { |program| Melocore.bpf_program__attach(program) }
+  end
+
+  def attach_programs
     raise Melocore::StateError, "attach! requires a loaded object" unless @state == :loaded
     program = Melocore.bpf_object__next_program(@object, nil)
     while program != nil
-      link = Melocore.bpf_program__attach(program)
+      link = yield program
       rc = Melocore.libbpf_get_error(link)
       if rc < 0
         name = Melocore.bpf_program__name(program)
@@ -79,6 +83,8 @@ class MelocoreSession
     end
     @state = :attached
   end
+
+  private :attach_programs
 
   def close
     @ring_mutex.synchronize do

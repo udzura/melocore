@@ -15,10 +15,19 @@ done
 multiarch=${MULTIARCH-$("${CC:-cc}" -print-multiarch)}
 includes=()
 if [[ -n $multiarch ]]; then includes+=("-I/usr/include/$multiarch"); fi
-for name in read_probes ring_events; do
+for name in read_probes ring_events tcx_mixed; do
     "${CLANG:-clang}" -target bpfel -O2 -g "${includes[@]}" -c "test/generator/$name.bpf.c" -o "$work/$name.bpf.o"
     build/bin/melocore gen "$work/$name.bpf.o" --out "$work"
     cp "test/integration/$name.rb" "$work"
     spinel -I . "$work/$name.rb" -o "$work/check_$name"
-    sudo timeout 30 "$work/check_$name"
+    if [[ $name == tcx_mixed ]]; then
+        sudo timeout 30 unshare --net "$work/check_$name"
+    else
+        sudo timeout 30 "$work/check_$name"
+    fi
 done
+
+for example in ping_count dns_queries; do
+    (cd "examples/$example" && make generate && spin build)
+done
+sudo timeout 30 unshare --net python3 test/integration/tcx_examples.py

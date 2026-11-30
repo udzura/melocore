@@ -1,3 +1,5 @@
+require_relative "sections"
+
 # libbpf resolves ELF relocations in DATASEC offsets when opening the object.
 module Btf
   RINGBUF = 27
@@ -16,6 +18,8 @@ module Btf
   ffi_func :libbpf_get_error, [:ptr], :long
   ffi_func :bpf_object__close, [:ptr], :void
   ffi_func :bpf_object__btf, [:ptr], :ptr
+  ffi_func :bpf_object__next_program, [:ptr, :ptr], :ptr
+  ffi_func :bpf_program__section_name, [:ptr], :str
   ffi_func :bpf_object__next_map, [:ptr, :ptr], :ptr
   ffi_func :bpf_map__is_internal, [:ptr], :uint8
   ffi_func :bpf_map__name, [:ptr], :str
@@ -40,6 +44,15 @@ module Btf
     return false if base <= 0
     ptr = Btf.btf__type_by_id(btf, base)
     Btf.type_info(ptr) >> 24 == 1 && Btf.size_or_type(ptr) == width && Btf.int_encoding(ptr) == width * 8
+  end
+
+  def self.uses_tcx?(obj)
+    prog = Btf.bpf_object__next_program(obj, nil)
+    while prog != nil
+      return true if MelocoreSections.tcx?(Btf.bpf_program__section_name(prog))
+      prog = Btf.bpf_object__next_program(obj, prog)
+    end
+    false
   end
 
   def self.maps_for(obj, btf)
