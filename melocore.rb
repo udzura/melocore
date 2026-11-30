@@ -16,6 +16,7 @@ module Melocore
   ffi_func :bpf_program__name, [:ptr], :str
   ffi_func :bpf_link__destroy, [:ptr], :int
   ffi_func :bpf_object__find_map_by_name, [:ptr, :str], :ptr
+  ffi_func :bpf_map__fd, [:ptr], :int
   ffi_func :bpf_map__lookup_elem, [:ptr, :buffer_in, :size_t, :ptr, :size_t, :long], :int
   ffi_func :bpf_map__update_elem, [:ptr, :buffer_in, :size_t, :buffer_in, :size_t, :long], :int
   ffi_func :bpf_map__lookup_and_delete_elem, [:ptr, :buffer_in, :size_t, :ptr, :size_t, :long], :int
@@ -49,6 +50,8 @@ class MelocoreSession
     Melocore.check("open #{name}", rc)
     @state = :open
     @links = []
+    @ring_buffers = {}
+    @ring_mutex = Mutex.new
   end
 
   def load!
@@ -78,10 +81,13 @@ class MelocoreSession
   end
 
   def close
-    return if @state == :closed
+    @ring_mutex.synchronize do
+      return if @state == :closed
+      @state = :closed
+      @ring_buffers.each_value { |reader| reader.close }
+    end
     @links.each { |link| link.close }
     Melocore.bpf_object__close(@object)
-    @state = :closed
   end
 
   def find_map(name)
@@ -104,6 +110,13 @@ class MelocoreSession
     Melocore.memcpy(bytes, data, size)
     bytes.set_value(:u32, offset, value)
     Melocore.memcpy(data, bytes, size)
+  end
+
+  def ring_buffer(name, capacity)
+    @ring_mutex.synchronize do
+      raise Melocore::StateError, "object is closed" if @state == :closed
+      @ring_buffers[name] ||= MelocoreRingBuffer.new(self, name, capacity)
+    end
   end
 
   def loaded_map(name)
@@ -201,3 +214,5 @@ end
 
 # Used by previously generated skeletons.
 MelocoreCounterArray = MelocoreArrayMap
+
+require_relative "melocore/ring_buffer"

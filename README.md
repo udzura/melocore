@@ -77,7 +77,7 @@ end
 
 Omitting a keyword argument to `run` preserves the initial value from the BPF program. `open` yields before loading, so you can set configuration fields before `load!` and access maps after it. Operations performed out of order and access after `close` raise `Melocore::StateError`. You can call `close` more than once.
 
-The prototype supports programs that libbpf can attach with `bpf_program__attach`, `u32` fields in `.rodata`, and array and hash maps with `u32` keys and `u64` values. Use lowercase snake_case names for Ruby accessors. The generator reports unsupported user-defined maps and `.rodata` types as errors.
+The prototype supports programs that libbpf can attach with `bpf_program__attach`, `u32` fields in `.rodata`, array and hash maps with `u32` keys and `u64` values, and ring buffer maps. Use lowercase snake_case names for Ruby accessors. The generator reports unsupported user-defined maps and `.rodata` types as errors.
 
 ## Count execs by UID
 
@@ -93,6 +93,22 @@ end
 ```
 
 For a `HASH<u32, u64>`, `map[key]` returns the value or `nil` for a missing key. `map[key] = value` inserts or replaces an entry. `map.delete(key)` returns the removed value or `nil`. Other kernel errors raise an exception. Block-form `each_pair` yields each observed key at most once, in kernel iteration order. Concurrent changes can affect values or cause keys to be missed.
+
+## Poll a ring buffer
+
+Declare a `BPF_MAP_TYPE_RINGBUF` map in C and emit one record per event. For a map named `events`, the generated accessor exposes `poll` and `each_record` after `load!`. The producer defines the record layout. Ruby receives an owned binary String per record, including embedded NUL bytes.
+
+```ruby
+events = bpf.maps.events
+count = events.poll(timeout_ms: 250) do |bytes|
+  puts bytes.unpack1("H*")
+end
+puts "#{count} records"
+```
+
+`poll` waits up to the timeout for the first record, yields available records in order, and returns the number yielded. An empty poll returns `0`. The default wait is 100 ms. Use `timeout_ms: 0` to check immediately. For continuous observation, use `events.each_record { |bytes| ... }`. A block can `break` or raise and a later poll can receive the remaining records. Closing the BPF session releases the reader.
+
+The [BPF fixture](test/generator/ring_events.bpf.c) emits two binary records of different lengths per observed syscall. The [Ruby integration test](test/integration/ring_events.rb) shows both polling modes.
 
 ## Attach to a kernel function
 

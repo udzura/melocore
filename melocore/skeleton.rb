@@ -10,7 +10,12 @@ def render_skeleton(name, klass, elf_feature, maps, fields)
       end
   RUBY
   maps.each do |map, definition|
-    source << "\n  def #{map}\n    #{definition.ruby_class}.new(@session, \"#{map}\", #{definition.entries})\n  end\n"
+    accessor = if definition.ruby_class == "MelocoreRingBuffer"
+                 "@session.ring_buffer(\"#{map}\", #{definition.entries})"
+               else
+                 "#{definition.ruby_class}.new(@session, \"#{map}\", #{definition.entries})"
+               end
+    source << "\n  def #{map}\n    #{accessor}\n  end\n"
   end
   source << <<~RUBY
     end

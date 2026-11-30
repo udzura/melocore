@@ -1,5 +1,7 @@
 # libbpf resolves ELF relocations in DATASEC offsets when opening the object.
 module Btf
+  RINGBUF = 27
+
   class MapDefinition
     attr_reader :ruby_class, :entries
 
@@ -48,13 +50,14 @@ module Btf
         name = identifier(Btf.bpf_map__name(map))
         type = Btf.bpf_map__type(map)
         ruby_class = case type
-                     when 1 then "MelocoreHashMap"
-                     when 2 then "MelocoreArrayMap"
+                     when RINGBUF then "MelocoreRingBuffer"
+                     when 1, 2
+                       unless unsigned?(btf, Btf.bpf_map__btf_key_type_id(map), 4) && unsigned?(btf, Btf.bpf_map__btf_value_type_id(map), 8)
+                         raise "#{name}: expected u32 key and u64 value"
+                       end
+                       type == 1 ? "MelocoreHashMap" : "MelocoreArrayMap"
                      else raise "#{name}: unsupported BPF map type #{type}"
                      end
-        unless unsigned?(btf, Btf.bpf_map__btf_key_type_id(map), 4) && unsigned?(btf, Btf.bpf_map__btf_value_type_id(map), 8)
-          raise "#{name}: expected u32 key and u64 value"
-        end
         maps[name] = MapDefinition.new(ruby_class, Btf.bpf_map__max_entries(map))
       end
       map = Btf.bpf_object__next_map(obj, map)
