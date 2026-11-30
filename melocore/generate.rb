@@ -44,6 +44,7 @@ def generate(source, out)
   begin
     btf = Btf.bpf_object__btf(obj)
     raise "missing BTF; compile with -g" if btf == nil
+    tcx = Btf.uses_tcx?(obj)
     maps = Btf.maps_for(obj, btf)
     fields = Btf.fields_for(btf)
   ensure
@@ -51,7 +52,7 @@ def generate(source, out)
   end
   # Publish the payload first so each skeleton always requires its matching ELF.
   elf_feature = "embedded/#{name}/#{Digest::SHA256.hexdigest(bytes)}"
-  skeleton = render_skeleton(name, klass, elf_feature, maps, fields)
+  skeleton = render_skeleton(name, klass, elf_feature, maps, fields, tcx)
   target = File.expand_path(out)
   elf_path = File.join(target, "generated", "#{elf_feature}.rb")
   FileUtils.mkdir_p(File.dirname(elf_path))

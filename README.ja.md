@@ -75,7 +75,7 @@ end
 
 `run` のキーワード省略時は BPF 側の初期値を使います。`open` はロード前にブロックを呼びます。設定はロード前、map の読み書きはロード後に行います。順序違反と close 後のアクセスは `Melocore::StateError` になります。`close` は複数回呼べます。
 
-試作の対象は libbpf が `bpf_program__attach` でアタッチできるプログラム、u32 の .rodata フィールド、u32 キーと u64 値の ARRAY・HASH map、RINGBUF map です。Ruby アクセサには小文字の snake_case 名を使います。生成器は対象外の通常 map や .rodata 型をエラーとして報告します。
+試作の対象は libbpf が `bpf_program__attach` でアタッチできるプログラム、TCX ingress / egress プログラム、u32 の .rodata フィールド、u32 キーと u64 値の ARRAY・HASH map、RINGBUF map です。Ruby アクセサには小文字の snake_case 名を使います。生成器は対象外の通常 map や .rodata 型をエラーとして報告します。
 
 ## UID 別に exec を数える
 
@@ -125,6 +125,24 @@ sudo ./build/bin/read_bytes "$$"
 
 この例では呼び出し元のシェルを5秒間観測します。読み込み中のプロセスの PID を渡すと、そのプロセスの集計が得られます。Ruby 側の呼び出しは `ReadBytes.run(target_tgid: pid)` です。実行先には対象関数の BTF と、その関数への BPF trampoline アタッチをサポートするカーネルが必要です。C 側のプローブ引数は対象関数のシグネチャに合わせ、終了プローブでは最後の引数で戻り値を受け取ります。
 
+## TCX でインタフェースを観測する
+
+方向は C 側の `SEC("tcx/ingress")` または `SEC("tcx/egress")` で指定します。Ruby 側では `run(interface: "lo")`、または `open` 内で `load!` の後に `attach!(interface: "lo")` を呼びます。インタフェース名は実行中のネットワーク名前空間で解決されます。同じオブジェクトの TCX プログラムはすべてそのインタフェースに付き、セッションを閉じると各 BPF link が解放されます。
+
+TCX を使うアプリには対応カーネル（上流 Linux 6.6 以降）と libbpf 1.3.0 以降が必要です。生成器は TCX セクションのある場合にだけ TCX 用ランタイムを読み込むスケルトンを出力します。`.rodata` に `interface` がある場合、その設定には従来どおり `interface:` を使い、観測デバイスは `attach_interface:` で渡します。
+
+リポジトリ直下で両方の例をビルドできます。
+
+```sh
+(cd examples/ping_count && make generate && spin build)
+(cd examples/dns_queries && make generate && spin build)
+```
+
+- **ping カウンタ**。`sudo examples/ping_count/build/bin/ping_count lo 10` を起動し、別の端末で `ping -c 3 127.0.0.1` を実行します。他に ping がなければ、10 秒後に `requests=3 replies=3` と表示します。ingress で IPv4・IPv6 の ICMP Echo Request と Reply を数えます。
+- **DNS クエリロガー**。`sudo examples/dns_queries/build/bin/dns_queries eth0` の `eth0` に観測対象のインタフェースを指定します。ローカルのスタブリゾルバへの UDP 問い合わせを見るには `lo` を指定します。egress で宛先 UDP/53 の DNS 問い合わせを抽出し、Ruby が ringbuf から最初の質問を読み、`dst=127.0.0.53 qname=example.org. qtype=1` のように表示します。終了は Ctrl-C です。
+
+どちらも `TCX_NEXT` を返して後続のフィルタに処理を渡します。Ethernet と Linux のループバックに対応し、VLAN タグは 2 段まで、IPv4 はオプション付きにも対応します。IP フラグメントと IPv6 拡張ヘッダ付きパケットはスキップします。DNS はヘッダと先頭の非圧縮の質問に必要な長さまで取り込みます。ringbuf が満杯の間はレコードが欠落することがあります。
+
 ## スケルトン生成のテスト
 
 Linux 上で `test/generator/run.sh` を実行します。Spinel、BPF 対応 Clang、上記の開発用ヘッダを使います。各 C フィクスチャをコンパイルして生成 CLI に渡し、生成したスケルトンと期待する Ruby を比較します。さらに Spinel で埋め込みバイト列と元のオブジェクトの一致を確認します。一般ユーザー権限で実行できます。
@@ -134,3 +152,5 @@ map や section のケースを追加するには、`test/generator/<name>.bpf.c
 ## 実機テスト
 
 リポジトリ直下で `test/integration/run.sh` を実行します。一般ユーザーでビルドし、BPF を使用するテスト実行ファイルだけ sudo で起動します。exec カウンタのライフサイクル、HASH の操作と UID 別の集計を検証し、さらにテストプロセスからの3回の read を `vfs_read` の入口・復帰でそれぞれ観測します。 fentry / fexit のテストでは、短い read・EOF・失敗を発生させて要求バイト数・実際に読めたバイト数・エラー回数を検証します。
+
+TCX の実機テストでは Python 3、`ip`、`ping`、`unshare --net` を使い、独立したネットワーク名前空間のループバックで IPv4・IPv6 の通信を発生させます。

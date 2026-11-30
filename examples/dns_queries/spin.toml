@@ -1,0 +1,2 @@
+[dependencies]
+melocore = { path = "../.." }

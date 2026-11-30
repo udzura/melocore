@@ -77,7 +77,7 @@ end
 
 Omitting a keyword argument to `run` preserves the initial value from the BPF program. `open` yields before loading, so you can set configuration fields before `load!` and access maps after it. Operations performed out of order and access after `close` raise `Melocore::StateError`. You can call `close` more than once.
 
-The prototype supports programs that libbpf can attach with `bpf_program__attach`, `u32` fields in `.rodata`, array and hash maps with `u32` keys and `u64` values, and ring buffer maps. Use lowercase snake_case names for Ruby accessors. The generator reports unsupported user-defined maps and `.rodata` types as errors.
+The prototype supports programs that libbpf can attach with `bpf_program__attach`, TCX ingress and egress programs, `u32` fields in `.rodata`, array and hash maps with `u32` keys and `u64` values, and ring buffer maps. Use lowercase snake_case names for Ruby accessors. The generator reports unsupported user-defined maps and `.rodata` types as errors.
 
 ## Count execs by UID
 
@@ -127,6 +127,24 @@ sudo ./build/bin/read_bytes "$$"
 
 This observes the invoking shell for five seconds. Pass the PID of a process actively reading data for a more useful sample. The Ruby application uses `ReadBytes.run(target_tgid: pid)`. The target kernel must expose BTF for the function and support attaching BPF trampolines to it. The typed C probe parameters must match the target signature, with the return value in the final parameter of the exit probe.
 
+## Observe an interface with TCX
+
+Use `SEC("tcx/ingress")` or `SEC("tcx/egress")` to choose the direction in C. Pass the interface name at runtime with `run(interface: "lo")`, or call `load!` followed by `attach!(interface: "lo")` inside `open`. The name resolves in the current network namespace. All TCX programs in the object attach to that interface. Closing the session releases its BPF links.
+
+TCX applications require a TCX-enabled kernel (upstream Linux 6.6+) and libbpf 1.3.0+. Only skeletons containing TCX programs import the TCX runtime. If `.rodata` already defines `interface`, its keyword keeps its meaning and the generated `run` uses `attach_interface:` for the device.
+
+Build both examples from the repository root:
+
+```sh
+(cd examples/ping_count && make generate && spin build)
+(cd examples/dns_queries && make generate && spin build)
+```
+
+- **Ping counter.** Run `sudo examples/ping_count/build/bin/ping_count lo 10` and, in another terminal, `ping -c 3 127.0.0.1`. On an otherwise idle loopback interface the counter prints `requests=3 replies=3` after ten seconds. It counts incoming IPv4 and IPv6 ICMP echo requests and replies.
+- **DNS query logger.** Run `sudo examples/dns_queries/build/bin/dns_queries eth0`, substituting the interface carrying your queries. Use `lo` to see UDP queries to a local stub resolver. The egress program selects UDP destination port 53 and DNS queries. Ruby reads the first question from each ring buffer record and prints lines such as `dst=127.0.0.53 qname=example.org. qtype=1`. Stop with Ctrl-C.
+
+Both observers return `TCX_NEXT` so subsequent filters can run. They handle Ethernet and Linux loopback, up to two VLAN tags, IPv4 options and plain IPv6. They skip IP fragments and IPv6 extension headers. The DNS capture is bounded to the header and first uncompressed question. Records can be lost if the ring buffer fills.
+
 ## Test skeleton generation
 
 Run `test/generator/run.sh` on Linux with Spinel, Clang with the BPF target, and the development headers listed above. It compiles each C fixture, runs the generator, compares the generated skeleton with the expected Ruby, and checks the embedded bytes against the compiled object using Spinel. These checks run without BPF privileges.
@@ -136,3 +154,5 @@ To cover another map or section, add `test/generator/<name>.bpf.c` and a matchin
 ## Run the Linux integration tests
 
 Run `test/integration/run.sh` from the repository root. It builds as the current user and invokes the test executables with sudo for BPF access. It checks the exec counter's lifecycle, hash operations and UID aggregation, then issues three reads from the test process and checks that both probes on `vfs_read` observed all three. The trampoline test checks requested bytes, returned bytes, and error counts for a short read, EOF, and a failed read.
+
+The TCX integration tests use Python 3, `ip`, `ping` and `unshare --net` to generate IPv4 and IPv6 traffic on an isolated loopback interface.
