@@ -9,7 +9,7 @@ def runtime_dependency(target)
     dep = Pathname.new(root).relative_path_from(Pathname.new(target)).to_s
     "{ path = #{dep.dump} }"
   else
-    '{ git = "https://github.com/udzura/melocore.git" }'
+    '{ git = "https://github.com/udzura/melocore.git", ref = "v0.2.0" }'
   end
 end
 

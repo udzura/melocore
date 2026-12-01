@@ -9,8 +9,15 @@ multiarch=${MULTIARCH-$("${CC:-cc}" -print-multiarch)}
 includes=()
 if [[ -n $multiarch ]]; then includes+=("-I/usr/include/$multiarch"); fi
 
-# Initialize once, then regenerate after a user edit to the BPF source.
 cli="$PWD/build/bin/melocore"
+
+# A standalone CLI pins the runtime tag in the new project's manifest.
+mkdir -p "$work/dist/bin"
+cp "$cli" "$work/dist/bin/melocore"
+"$work/dist/bin/melocore" init "$work/standalone"
+grep -Fxq 'melocore = { git = "https://github.com/udzura/melocore.git", ref = "v0.2.0" }' "$work/standalone/spin.toml"
+
+# Initialize once, then regenerate after a user edit to the BPF source.
 project="$work/starter"
 "$cli" init "$project"
 (

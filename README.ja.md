@@ -49,7 +49,7 @@ spin build
 
 `init` は `spin.toml`、`bin/example.rb`、`src/example.bpf.c`、Makefile、`.gitignore` を用意します。既存のファイルは保持します。BPF の C ソースを編集したら、`make generate` と `spin build` を繰り返します。Makefile は C をコンパイルして `melocore gen build/example.bpf.o` を実行します。コンパイル済みのオブジェクトがあれば `melocore gen path/to/example.bpf.o --out DIR` を直接実行できます。出力先の既定はカレントディレクトリです。`gen` の書き込み先は `generated/` 配下だけなので、既存のビルドシステムにも組み込めます。
 
-チェックアウト内でビルドした CLI は、新規アプリの `spin.toml` に Melocore ランタイムへのローカルパスを設定します。単体で配布した CLI はプロジェクトの Git URL を設定し、アプリのビルド時に Spin が依存を解決します。同梱例で配布版を使う場合は `make generate MELOCORE=/path/to/melocore` を実行します。
+チェックアウト内でビルドした CLI は、新規アプリの `spin.toml` に Melocore ランタイムへのローカルパスを設定します。単体で配布した CLI はプロジェクトの Git URL と `ref = "v0.2.0"` を設定し、アプリのビルド時に Spin が依存を解決します。同梱例で配布版を使う場合は `make generate MELOCORE=/path/to/melocore` を実行します。
 
 生成器は libbpf で ELF と BTF を開き、map 名、要素型、配列長、変数名、ローダーが解決した .rodata オフセットを読みます。生成したアプリは Spinel FFI から libbpf を呼びます。例では次の 2 ファイルを生成します。
 

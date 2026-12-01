@@ -51,7 +51,7 @@ spin build
 
 `init` creates `spin.toml`, `bin/example.rb`, `src/example.bpf.c`, a Makefile, and a Git ignore file. Existing files are preserved. After editing the BPF source, repeat `make generate` and `spin build`. The Makefile compiles the C source and calls `melocore gen build/example.bpf.o`. With a prebuilt object you can also run `melocore gen path/to/example.bpf.o --out DIR` directly. The output directory defaults to the current directory. `gen` writes only under `generated/`. It also works in projects with their own build system.
 
-When initializing a project, a CLI built in the checkout creates a local path dependency on the Melocore runtime. When the CLI is distributed on its own, new applications use the project's Git URL in `spin.toml`. Spin resolves this dependency when it builds the application. To run the example with a distributed generator, use `make generate MELOCORE=/path/to/melocore`.
+When initializing a project, a CLI built in the checkout creates a local path dependency on the Melocore runtime. A standalone CLI writes the project's Git URL and `ref = "v0.2.0"` to the new application's `spin.toml`. Spin resolves this dependency when it builds the application. To run the example with a distributed generator, use `make generate MELOCORE=/path/to/melocore`.
 
 The generator opens the ELF object with libbpf and uses its BTF metadata to read map names, element types, array lengths, variable names, and the offsets that the loader resolves for `.rodata` fields. The generated application calls libbpf through Spinel FFI. For the exec counter, the generator writes two Ruby files:
 
