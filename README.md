@@ -108,7 +108,19 @@ puts "#{count} records"
 
 `poll` waits up to the timeout for the first record, yields available records in order, and returns the number yielded. An empty poll returns `0`. The default wait is 100 ms. Use `timeout_ms: 0` to check immediately. For continuous observation, use `events.each_record { |bytes| ... }`. A block can `break` or raise and a later poll can receive the remaining records. Closing the BPF session releases the reader.
 
-The [BPF fixture](test/generator/ring_events.bpf.c) emits two binary records of different lengths per observed syscall. The [Ruby integration test](test/integration/ring_events.rb) shows both polling modes.
+To wait on multiple ring buffers, register a block on each map after loading. Call `ring_buffer_poll` or `ring_buffer_consume` on `bpf.maps`. The registrations last for the session, so fetching `bpf.maps` again sees the same handlers.
+
+```ruby
+bpf.maps.events.open_ring_buffer  { |bytes| handle_event(bytes) }
+bpf.maps.notices.open_ring_buffer { |bytes| handle_notice(bytes) }
+
+count = bpf.maps.ring_buffer_poll(100)  # Wait up to 100 ms for any registered map.
+count = bpf.maps.ring_buffer_consume    # Drain available records without waiting.
+```
+
+Both calls return the total number delivered, including `0` for an empty read. `ring_buffer_poll(0)` checks readiness immediately. With no argument or `-1`, it waits indefinitely. Each map has one handler, which a later `open_ring_buffer` can replace. Exceptions propagate to the caller and later records remain available. Calling either collection method with no registered map raises `Melocore::StateError`. Regenerate existing ring buffer skeletons with `make generate` to expose the collection methods. If a BPF map has the same name as either method, its generated accessor gains a `map_` prefix (repeated if needed).
+
+The [BPF fixture](test/generator/ring_events.bpf.c) emits binary records to two maps on different syscalls. The [Ruby integration test](test/integration/ring_events.rb) shows both polling modes.
 
 ## Attach to a kernel function
 

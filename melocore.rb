@@ -40,6 +40,8 @@ class MelocoreLink
 end
 
 class MelocoreSession
+  attr_reader :ring_registry
+
   def initialize(name, elf: nil)
     @object = if elf.nil?
                 Melocore.bpf_object__open_file(name, nil)
@@ -50,8 +52,8 @@ class MelocoreSession
     Melocore.check("open #{name}", rc)
     @state = :open
     @links = []
-    @ring_buffers = {}
-    @ring_mutex = Mutex.new
+    @ring_registry = MelocoreRingRegistry.new
+    @close_mutex = Mutex.new
   end
 
   def load!
@@ -87,13 +89,13 @@ class MelocoreSession
   private :attach_programs
 
   def close
-    @ring_mutex.synchronize do
+    @close_mutex.synchronize do
       return if @state == :closed
       @state = :closed
-      @ring_buffers.each_value { |reader| reader.close }
+      @ring_registry.close
+      @links.each { |link| link.close }
+      Melocore.bpf_object__close(@object)
     end
-    @links.each { |link| link.close }
-    Melocore.bpf_object__close(@object)
   end
 
   def find_map(name)
@@ -119,10 +121,7 @@ class MelocoreSession
   end
 
   def ring_buffer(name, capacity)
-    @ring_mutex.synchronize do
-      raise Melocore::StateError, "object is closed" if @state == :closed
-      @ring_buffers[name] ||= MelocoreRingBuffer.new(self, name, capacity)
-    end
+    @ring_registry.fetch(self, name, capacity)
   end
 
   def loaded_map(name)
@@ -222,3 +221,4 @@ end
 MelocoreCounterArray = MelocoreArrayMap
 
 require_relative "melocore/ring_buffer"
+require_relative "melocore/ring_registry"

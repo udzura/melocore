@@ -2,10 +2,7 @@
 require "melocore/tcx"
 require_relative "embedded/dns_queries/45c7b3b833010bbaca4ec64ddccd67a044fb2510b4c1a4b2a7f0102081a45e78"
 
-class DnsQueriesMaps
-  def initialize(session)
-    @session = session
-  end
+class DnsQueriesMaps < MelocoreRingBufferMaps
 
   def events
     @session.ring_buffer("events", 65536)

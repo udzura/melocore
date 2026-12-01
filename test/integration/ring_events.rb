@@ -1,6 +1,7 @@
 require_relative "generated/ring_events"
 
 module LibC
+  ffi_func :getsid, [:int], :int
   ffi_func :getpgid, [:int], :int
 end
 
@@ -14,6 +15,11 @@ def assert_binary_string(record)
 end
 
 RingEvents.open do |bpf|
+  begin
+    bpf.maps.events.open_ring_buffer { |record| raise "unexpected event" }
+    raise "registration before load succeeded"
+  rescue Melocore::StateError
+  end
   begin
     bpf.maps.events.poll(timeout_ms: 0) { raise "unexpected record" }
     raise "poll before load succeeded"
@@ -83,3 +89,75 @@ RingEvents.run(target_tgid: Process.pid) do |bpf|
   end
   puts "ring buffer: timeout, wakeup, binary records, early break and lifecycle passed"
 end
+
+RingEvents.run(target_tgid: Process.pid) do |bpf|
+  maps = bpf.maps
+  maps.map_ring_buffer_consume[0] = 7
+  raise "map accessor collision" unless maps.map_ring_buffer_consume[0] == 7
+  begin
+    maps.ring_buffer_poll(-2)
+    raise "invalid timeout accepted"
+  rescue ArgumentError
+  end
+  begin
+    maps.ring_buffer_consume
+    raise "expected a registration error"
+  rescue Melocore::StateError
+  end
+  queries = []
+  notices = []
+  bpf.maps.events.open_ring_buffer { |bytes| queries << bytes }
+  raise "expected timeout" unless maps.ring_buffer_poll(10) == 0
+
+  producer = Thread.new do
+    sleep 0.05
+    bpf.maps.notices.open_ring_buffer { |bytes| notices << bytes }
+    LibC.getsid(0)
+  end
+  raise "second ring failed to wake poll" unless maps.ring_buffer_poll(2000) == 1
+  producer.join
+  raise "callback routing failed" unless queries.empty? && notices == ["\x00*".b]
+
+  emit
+  LibC.getsid(0)
+  raise "expected both rings" unless bpf.maps.ring_buffer_consume == 3
+  raise "unexpected payloads" unless queries == ["\x00\xff\x01\x00".b, "\x02\x00".b] && notices.size == 2
+  raise "duplicate delivery" unless maps.ring_buffer_poll(0) == 0
+
+  maps.events.open_ring_buffer { |bytes| raise "handler failed" }
+  emit
+  begin
+    maps.ring_buffer_poll
+    raise "handler did not run"
+  rescue RuntimeError => e
+    raise unless e.message == "handler failed"
+  end
+  maps.events.open_ring_buffer { |bytes| queries << bytes }
+  raise "lost remaining record" unless maps.ring_buffer_consume == 1 && queries.last == "\x02\x00".b
+
+  bpf.close
+  begin
+    maps.ring_buffer_poll(0)
+    raise "poll after close succeeded"
+  rescue Melocore::StateError
+  end
+  puts "maps: multi-ring wakeup, routing, consumption and handler exceptions passed"
+end
+
+before = Dir.children("/proc/self/fd").size
+RingEvents.run(target_tgid: Process.pid) do |bpf|
+  maps = bpf.maps
+  maps.events.open_ring_buffer { |record| raise "unexpected event" }
+  waiter = Thread.new do
+    begin
+      maps.ring_buffer_poll
+      raise "closed poll unexpectedly returned"
+    rescue Melocore::StateError
+      true
+    end
+  end
+  sleep 0.05
+  bpf.close
+  raise "blocked poll did not observe close" unless waiter.value
+end
+raise "ring registration leaked descriptors" unless Dir.children("/proc/self/fd").size == before
