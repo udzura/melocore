@@ -25,6 +25,20 @@ module Btf
     (Btf.type_info(ptr) >> 24) & 31
   end
 
+  def self.struct_id(btf, tag, map)
+    found = 0
+    (1...Btf.btf__type_cnt(btf)).each do |id|
+      ptr = Btf.btf__type_by_id(btf, id)
+      next unless kind(ptr) == 4 && Btf.btf__name_by_offset(btf, Btf.name_offset(ptr)) == tag
+      raise "#{map}: ambiguous struct #{tag} in BTF" unless found.zero?
+      found = id
+    end
+    if found.zero?
+      raise "#{map}: struct #{tag} missing from BTF. Compile with -g and retain the type with: struct #{tag} *#{tag}_type __attribute__((used));"
+    end
+    found
+  end
+
   def self.struct_layout(btf, id, layouts, map)
     base = Btf.btf__resolve_type(btf, id)
     raise "#{map}: missing BTF value type" if base <= 0

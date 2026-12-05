@@ -31,6 +31,33 @@ def render_struct_map(type, kind, size)
   RUBY
 end
 
+def render_struct_ring(type, size)
+  <<~RUBY
+    class #{type}::RingBuffer
+      include MelocoreRingView
+
+      def decode(bytes)
+        bytes
+      end
+
+      def typed
+        #{type}::TypedReader.new(@reader)
+      end
+    end
+
+    class #{type}::TypedReader
+      include MelocoreRingView
+
+      def decode(bytes)
+        unless bytes.bytesize == #{size}
+          raise Melocore::RecordSizeError, "\#{@reader.name}: expected #{size} bytes, got \#{bytes.bytesize}"
+        end
+        #{type}.new(bytes)
+      end
+    end
+  RUBY
+end
+
 def render_skeleton(name, klass, elf_feature, maps, fields, tcx)
   definitions = {}
   polling = maps.values.any? { |definition| definition.ruby_class == "MelocoreRingBuffer" }
@@ -50,15 +77,21 @@ def render_skeleton(name, klass, elf_feature, maps, fields, tcx)
     if layout
       type = "#{klass}::#{layout.klass}"
       definitions[type] ||= render_layout(type, layout)
-      kind = map_class == "MelocoreArrayMap" ? "Array" : "Hash"
-      map_class = "#{type}::#{kind}Map"
-      definitions[map_class] ||= render_struct_map(type, kind, layout.size)
     end
-    accessor = if definition.ruby_class == "MelocoreRingBuffer"
-                 "@session.ring_buffer(\"#{map}\", #{definition.entries})"
-               else
-                 "#{map_class}.new(@session, \"#{map}\", #{definition.entries})"
-               end
+    if map_class == "MelocoreRingBuffer"
+      accessor = "@session.ring_buffer(\"#{map}\", #{definition.entries})"
+      if layout
+        definitions["#{type}::RingBuffer"] ||= render_struct_ring(type, layout.size)
+        accessor = "#{type}::RingBuffer.new(#{accessor})"
+      end
+    else
+      if layout
+        kind = map_class == "MelocoreArrayMap" ? "Array" : "Hash"
+        map_class = "#{type}::#{kind}Map"
+        definitions[map_class] ||= render_struct_map(type, kind, layout.size)
+      end
+      accessor = "#{map_class}.new(@session, \"#{map}\", #{definition.entries})"
+    end
     method_name = map
     if polling && %w[ring_buffer_poll ring_buffer_consume].include?(map)
       method_name = "map_#{map}"

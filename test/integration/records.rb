@@ -31,4 +31,45 @@ Records.run(target_tgid: Process.pid) do |bpf|
   raise "wrong keys" unless keys == [Process.pid]
   check_state(inflight.delete(Process.pid))
   raise "delete failed" unless inflight.delete(Process.pid).nil?
+
+  events = bpf.maps.events
+  events.typed.each_record do |event|
+    check_state(event)
+    break
+  end
+  begin
+    events.typed.poll(timeout_ms: 0) { raise "accepted a short record" }
+    raise "missing size error"
+  rescue Melocore::RecordSizeError => e
+    raise "wrong diagnostic" unless e.message == "events: expected 80 bytes, got 4"
+  end
+  count = events.poll(timeout_ms: 0) { |bytes| raise "wrong raw size" unless bytes.bytesize == 80 }
+  raise "lost next record" unless count == 1
+
+  records = []
+  notices = []
+  events.typed.open_ring_buffer { |event| records << event }
+  bpf.maps.notices.typed.open_ring_buffer { |notice| notices << notice.code }
+  LibC.getpgid(0)
+  begin
+    bpf.maps.ring_buffer_poll(100)
+    raise "expected size error during delivery"
+  rescue Melocore::RecordSizeError
+  end
+  bpf.maps.ring_buffer_consume
+  raise "wrong record count" unless records.size == 2
+  records.each { |event| check_state(event) }
+  raise "wrong notices" unless notices == [-3, -3]
+  sizes = []
+  bpf.maps.events.open_ring_buffer { |bytes| sizes << bytes.bytesize }
+  LibC.getpgid(0)
+  raise "wrong delivery count" unless bpf.maps.ring_buffer_consume == 4
+  raise "raw registration failed" unless sizes == [80, 4, 80] && records.size == 2
+  bpf.maps.events.typed.close
+  begin
+    events.poll(timeout_ms: 0) { raise "unexpected record" }
+    raise "reader still open"
+  rescue Melocore::StateError
+  end
+  puts "BTF struct maps and typed ring buffers passed"
 end

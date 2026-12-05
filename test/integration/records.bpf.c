@@ -26,6 +26,16 @@ struct {
     __type(value, state_t);
 } latest SEC(".maps");
 
+struct {
+    __uint(type, BPF_MAP_TYPE_RINGBUF);
+    __uint(max_entries, 65536);
+} events SEC(".maps"), notices SEC(".maps");
+
+struct notice {
+    __s8 code;
+};
+struct notice *notice_type __attribute__((used));
+
 SEC("tracepoint/syscalls/sys_enter_getpgid")
 int record_state(void *ctx)
 {
@@ -40,6 +50,11 @@ int record_state(void *ctx)
     __u32 key = 0;
     bpf_map_update_elem(&inflight, &state.tid, &state, BPF_ANY);
     bpf_map_update_elem(&latest, &key, &state, BPF_ANY);
+    struct notice notice = { .code = -3 };
+    bpf_ringbuf_output(&notices, &notice, sizeof(notice), 0);
+    bpf_ringbuf_output(&events, &state, sizeof(state), 0);
+    bpf_ringbuf_output(&events, &key, sizeof(key), 0);
+    bpf_ringbuf_output(&events, &state, sizeof(state), 0);
     return 0;
 }
 

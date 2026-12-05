@@ -18,7 +18,7 @@ if [[ -n $multiarch ]]; then includes+=("-I/usr/include/$multiarch"); fi
 for source in test/generator/{read_probes,ring_events,tcx_mixed}.bpf.c test/integration/records.bpf.c; do
     name=$(basename "$source" .bpf.c)
     "${CLANG:-clang}" -target bpfel -O2 -g "${includes[@]}" -c "$source" -o "$work/$name.bpf.o"
-    build/bin/melocore gen "$work/$name.bpf.o" --out "$work"
+    build/bin/melocore gen "$work/$name.bpf.o" --config test/integration/melocore.toml --out "$work"
     cp "test/integration/$name.rb" "$work"
     spinel -I . "$work/$name.rb" -o "$work/check_$name"
     if [[ $name == tcx_mixed ]]; then

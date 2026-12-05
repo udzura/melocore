@@ -31,6 +31,7 @@ module Btf
   ffi_func :bpf_map__btf_key_type_id, [:ptr], :uint32
   ffi_func :bpf_map__btf_value_type_id, [:ptr], :uint32
   ffi_func :btf__resolve_type, [:ptr, :uint32], :int
+  ffi_func :btf__type_cnt, [:ptr], :uint32
   ffi_func :btf__find_by_name_kind, [:ptr, :str, :uint32], :int
   ffi_func :btf__type_by_id, [:ptr, :uint32], :ptr
   ffi_func :btf__name_by_offset, [:ptr, :uint32], :str
@@ -58,7 +59,7 @@ module Btf
     false
   end
 
-  def self.maps_for(obj, btf, skip_maps)
+  def self.maps_for(obj, btf, skip_maps, ring_buffers)
     maps = {}
     layouts = {}
     missing = skip_maps.dup
@@ -72,10 +73,17 @@ module Btf
         end
         identifier(name)
         type = Btf.bpf_map__type(map)
+        if ring_buffers.key?(name) && type != RINGBUF
+          raise "#{name}: expected a ring buffer map"
+        end
         layout = nil
         case type
         when RINGBUF
           ruby_class = "MelocoreRingBuffer"
+          if ring_buffers.key?(name)
+            id = struct_id(btf, ring_buffers[name], name)
+            layout = struct_layout(btf, id, layouts, name)
+          end
         when 1, 2
           ruby_class = type == 1 ? "MelocoreHashMap" : "MelocoreArrayMap"
           raise "#{name}: expected u32 key" unless unsigned?(btf, Btf.bpf_map__btf_key_type_id(map), 4)
@@ -91,6 +99,8 @@ module Btf
       end
     end
     raise "unknown map(s) to skip: #{missing.join(', ')}" unless missing.empty?
+    unknown = ring_buffers.keys - maps.keys - skip_maps
+    raise "unknown ring buffer(s): #{unknown.join(', ')}" unless unknown.empty?
     maps
   end
 
