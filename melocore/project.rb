@@ -26,6 +26,11 @@ def init_project(out)
   FileUtils.mkdir_p(File.join(target, "bin"))
   FileUtils.mkdir_p(File.join(target, "src"))
   create_once(File.join(target, "spin.toml"), "[dependencies]\nmelocore = #{runtime_dependency(target)}\n")
+  create_once(File.join(target, "melocore.toml"), <<~TOML)
+    # Uncomment both lines and list the maps used only by BPF.
+    # [objects.#{name}]
+    # skip_maps = []
+  TOML
   create_once(File.join(target, ".gitignore"), "build/\n*.bpf.o\ngenerated/embedded/\n")
   create_once(File.join(target, "bin", "#{name}.rb"), <<~APP)
     require_relative "../generated/#{name}"
