@@ -130,7 +130,7 @@ class MelocoreSession
   end
 end
 
-class MelocoreU32U64Map
+class MelocoreU32Map
   def initialize(session, name, entries)
     @session = session
     @name = name
@@ -143,6 +143,16 @@ class MelocoreU32U64Map
     key.set_value(:u32, 0, index)
     key
   end
+end
+
+class MelocoreU32U64Map < MelocoreU32Map
+  def value_size
+    8
+  end
+
+  def decode(value)
+    value.get_value(:u64, 0)
+  end
 
   def []=(index, number)
     raise RangeError, "expected u64" unless number >= 0 && number <= 0xffffffffffffffff
@@ -154,7 +164,7 @@ class MelocoreU32U64Map
   end
 end
 
-class MelocoreArrayMap < MelocoreU32U64Map
+module MelocoreArrayAccess
   def key_buffer(index)
     raise IndexError, "array index #{index} out of bounds" unless index >= 0 && index < @entries
     super(index)
@@ -162,32 +172,32 @@ class MelocoreArrayMap < MelocoreU32U64Map
 
   def [](index)
     key = key_buffer(index)
-    value = IO::Buffer.new(8)
+    value = IO::Buffer.new(value_size)
     map = @session.loaded_map(@name)
-    Melocore.check("lookup #{@name}", Melocore.bpf_map__lookup_elem(map, key, 4, value, 8, 0))
-    value.get_value(:u64, 0)
+    Melocore.check("lookup #{@name}", Melocore.bpf_map__lookup_elem(map, key, 4, value, value_size, 0))
+    decode(value)
   end
 end
 
-class MelocoreHashMap < MelocoreU32U64Map
+module MelocoreHashAccess
   def [](index)
     key = key_buffer(index)
-    value = IO::Buffer.new(8)
+    value = IO::Buffer.new(value_size)
     map = @session.loaded_map(@name)
-    rc = Melocore.bpf_map__lookup_elem(map, key, 4, value, 8, 0)
+    rc = Melocore.bpf_map__lookup_elem(map, key, 4, value, value_size, 0)
     return nil if rc == -Melocore::ENOENT
     Melocore.check("lookup #{@name}", rc)
-    value.get_value(:u64, 0)
+    decode(value)
   end
 
   def delete(index)
     key = key_buffer(index)
-    value = IO::Buffer.new(8)
+    value = IO::Buffer.new(value_size)
     map = @session.loaded_map(@name)
-    rc = Melocore.bpf_map__lookup_and_delete_elem(map, key, 4, value, 8, 0)
+    rc = Melocore.bpf_map__lookup_and_delete_elem(map, key, 4, value, value_size, 0)
     return nil if rc == -Melocore::ENOENT
     Melocore.check("delete #{@name}", rc)
-    value.get_value(:u64, 0)
+    decode(value)
   end
 
   def each_pair
@@ -208,13 +218,21 @@ class MelocoreHashMap < MelocoreU32U64Map
       index = following.get_value(:u32, 0)
       unless seen.key?(index)
         seen[index] = true
-        number = self[index]
-        yield index, number unless number.nil?
+        value = self[index]
+        yield index, value unless value.nil?
       end
       current.set_value(:u32, 0, index)
     end
     self
   end
+end
+
+class MelocoreArrayMap < MelocoreU32U64Map
+  include MelocoreArrayAccess
+end
+
+class MelocoreHashMap < MelocoreU32U64Map
+  include MelocoreHashAccess
 end
 
 # Used by previously generated skeletons.
