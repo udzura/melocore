@@ -23,12 +23,15 @@ project="$work/starter"
 (
     cd "$project"
     test ! -e generated
+    grep -Fxq '# [objects.starter]' melocore.toml
+    grep -Fxq '# skip_maps = []' melocore.toml
     make generate MELOCORE="$cli"
     spin build
     sed -i 's/__uint(max_entries, 1)/__uint(max_entries, 2)/' src/starter.bpf.c
     printf '\n# User configuration\n' >> spin.toml
+    sed -i 's/^# \(\[objects\.\|skip_maps\)/\1/' melocore.toml
     printf '\n# User code\n' >> bin/starter.rb
-    sha256sum src/starter.bpf.c spin.toml bin/starter.rb Makefile .gitignore > "$work/owned.sha256"
+    sha256sum src/starter.bpf.c spin.toml melocore.toml bin/starter.rb Makefile .gitignore > "$work/owned.sha256"
     "$cli" init .
     make generate MELOCORE="$cli"
     grep -Fq 'MelocoreArrayMap.new(@session, "exec_count", 2)' generated/starter.rb

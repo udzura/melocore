@@ -47,7 +47,7 @@ make generate
 spin build
 ```
 
-`init` は `spin.toml`、`bin/example.rb`、`src/example.bpf.c`、Makefile、`.gitignore` を用意します。既存のファイルは保持します。BPF の C ソースを編集したら、`make generate` と `spin build` を繰り返します。Makefile は C をコンパイルして `melocore gen build/example.bpf.o` を実行します。コンパイル済みのオブジェクトがあれば `melocore gen path/to/example.bpf.o --out DIR` を直接実行できます。出力先の既定はカレントディレクトリです。`gen` の書き込み先は `generated/` 配下だけなので、既存のビルドシステムにも組み込めます。
+`init` は `spin.toml`、`melocore.toml`、`bin/example.rb`、`src/example.bpf.c`、Makefile、`.gitignore` を用意します。既存のファイルは保持します。BPF の C ソースを編集したら、`make generate` と `spin build` を繰り返します。Makefile は C をコンパイルして `melocore gen build/example.bpf.o` を実行します。コンパイル済みのオブジェクトがあれば `melocore gen path/to/example.bpf.o --out DIR` を直接実行できます。出力先の既定はカレントディレクトリです。`gen` の書き込み先は `generated/` 配下だけなので、既存のビルドシステムにも組み込めます。
 
 チェックアウト内でビルドした CLI は、新規アプリの `spin.toml` に Melocore ランタイムへのローカルパスを設定します。単体で配布した CLI はプロジェクトの Git URL と `ref = "v0.2.0"` を設定し、アプリのビルド時に Spin が依存を解決します。同梱例で配布版を使う場合は `make generate MELOCORE=/path/to/melocore` を実行します。
 
@@ -62,7 +62,7 @@ spin build
 
 ## BPF 側だけで使う map を指定する
 
-構造体を値に持つ HASH など、BPF 側だけで使う map があれば、Makefile と同じディレクトリに `melocore.toml` を置きます。
+`melocore init` はプロジェクト名に合わせた設定例をコメントアウトして `melocore.toml` に書き出します。構造体を値に持つ HASH など、BPF 側だけで使う map があれば、テーブルと `skip_maps` のコメントを外して map 名を列挙します。設定ファイルは任意で、手動でも作成できます。
 
 ```toml
 [objects.tracer]

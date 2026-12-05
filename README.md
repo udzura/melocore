@@ -49,7 +49,7 @@ make generate
 spin build
 ```
 
-`init` creates `spin.toml`, `bin/example.rb`, `src/example.bpf.c`, a Makefile, and a Git ignore file. Existing files are preserved. After editing the BPF source, repeat `make generate` and `spin build`. The Makefile compiles the C source and calls `melocore gen build/example.bpf.o`. With a prebuilt object you can also run `melocore gen path/to/example.bpf.o --out DIR` directly. The output directory defaults to the current directory. `gen` writes only under `generated/`. It also works in projects with their own build system.
+`init` creates `spin.toml`, `melocore.toml`, `bin/example.rb`, `src/example.bpf.c`, a Makefile, and a Git ignore file. Existing files are preserved. After editing the BPF source, repeat `make generate` and `spin build`. The Makefile compiles the C source and calls `melocore gen build/example.bpf.o`. With a prebuilt object you can also run `melocore gen path/to/example.bpf.o --out DIR` directly. The output directory defaults to the current directory. `gen` writes only under `generated/`. It also works in projects with their own build system.
 
 When initializing a project, a CLI built in the checkout creates a local path dependency on the Melocore runtime. A standalone CLI writes the project's Git URL and `ref = "v0.2.0"` to the new application's `spin.toml`. Spin resolves this dependency when it builds the application. To run the example with a distributed generator, use `make generate MELOCORE=/path/to/melocore`.
 
@@ -64,7 +64,7 @@ After editing the example's BPF source, run `make generate` and then `spin build
 
 ## Keep maps private to BPF
 
-For maps used only by BPF, such as a hash with struct values, add an optional `melocore.toml` alongside your Makefile.
+`melocore init` creates a `melocore.toml` with a commented-out table for your project. Uncomment the table and `skip_maps` to list maps used only by BPF, such as a hash with struct values. You can also create this optional file by hand.
 
 ```toml
 [objects.tracer]
