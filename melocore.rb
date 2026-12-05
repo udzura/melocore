@@ -143,6 +143,12 @@ class MelocoreU32Map
     key.set_value(:u32, 0, index)
     key
   end
+
+  def update_value(key, value)
+    map = @session.loaded_map(@name)
+    Melocore.check("update #{@name}", Melocore.bpf_map__update_elem(map, key, 4, value, value.size, 0))
+  end
+  private :update_value
 end
 
 class MelocoreU32U64Map < MelocoreU32Map
@@ -159,8 +165,7 @@ class MelocoreU32U64Map < MelocoreU32Map
     key = key_buffer(index)
     value = IO::Buffer.new(8)
     value.set_value(:u64, 0, number)
-    map = @session.loaded_map(@name)
-    Melocore.check("update #{@name}", Melocore.bpf_map__update_elem(map, key, 4, value, 8, 0))
+    update_value(key, value)
   end
 end
 
@@ -240,3 +245,4 @@ MelocoreCounterArray = MelocoreArrayMap
 
 require_relative "melocore/ring_buffer"
 require_relative "melocore/ring_registry"
+require_relative "melocore/struct_value"

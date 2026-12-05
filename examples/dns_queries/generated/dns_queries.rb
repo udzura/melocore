@@ -43,24 +43,35 @@ class DnsQueries < MelocoreTcxSession
 end
 
 class DnsQueries::DnsEvent
-  def initialize(bytes)
-    @bytes = bytes.freeze
+  attr_reader :__bytes
+
+  def initialize(__raw = nil, captured: nil, version: nil, destination: nil, message: nil)
+    @__bytes = __raw.nil? ? "\0".b * 290 : MelocoreStructValue.bytes("DnsQueries::DnsEvent", __raw, 290)
+    @__bytes[0, 2] = [MelocoreStructValue.integer("captured", captured, 0, 65535)].pack("S<") unless captured.nil?
+    @__bytes[2, 1] = [MelocoreStructValue.integer("version", version, 0, 255)].pack("C") unless version.nil?
+    @__bytes[3, 16] = MelocoreStructValue.bytes("destination", destination, 16) unless destination.nil?
+    @__bytes[19, 271] = MelocoreStructValue.bytes("message", message, 271) unless message.nil?
+    @__bytes.freeze
+  end
+
+  def with(captured: nil, version: nil, destination: nil, message: nil)
+    DnsQueries::DnsEvent.new(@__bytes, captured: captured, version: version, destination: destination, message: message)
   end
 
   def captured
-    @bytes.byteslice(0, 2).unpack1("S<")
+    @__bytes.byteslice(0, 2).unpack1("S<")
   end
 
   def version
-    @bytes.byteslice(2, 1).unpack1("C")
+    @__bytes.byteslice(2, 1).unpack1("C")
   end
 
   def destination
-    @bytes.byteslice(3, 16)
+    @__bytes.byteslice(3, 16)
   end
 
   def message
-    @bytes.byteslice(19, 271)
+    @__bytes.byteslice(19, 271)
   end
 end
 

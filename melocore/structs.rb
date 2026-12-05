@@ -11,13 +11,15 @@ module Btf
   end
 
   class Member
-    attr_reader :offset, :size, :format, :array
+    attr_reader :offset, :size, :format, :array, :width, :signed
 
-    def initialize(offset, size, format, array)
+    def initialize(offset, size, format, array, width, signed)
       @offset = offset
       @size = size
       @format = format
       @array = array
+      @width = width
+      @signed = signed
     end
   end
 
@@ -64,6 +66,7 @@ module Btf
       pos = 12 + i * 12
       name = identifier(Btf.btf__name_by_offset(btf, data.get_value(:u32, pos)))
       field = "#{tag}.#{name}"
+      raise "#{field}: reserved struct accessor" if name == "with"
       raise "#{field}: duplicate member" if members.key?(name)
       bits = data.get_value(:u32, pos + 8)
       if (info >> 31 != 0 && bits >> 24 != 0) || bits % 8 != 0
@@ -108,6 +111,6 @@ module Btf
     if array && width == 1 && (!signed || Btf.btf__name_by_offset(btf, Btf.name_offset(ptr)) == "char")
       format = ""
     end
-    Member.new(offset, width * length, format, array)
+    Member.new(offset, width * length, format, array, width, signed)
   end
 end

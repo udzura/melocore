@@ -143,7 +143,7 @@ count = bpf.maps.ring_buffer_consume    # 待たずに各 map の未読レコー
 
 [BPF フィクスチャ](test/generator/ring_events.bpf.c) は対象のシステムコールに応じて 2 つの map にバイナリレコードを送ります。[Ruby の実機テスト](test/integration/ring_events.rb) で両方の読み方を確認できます。
 
-## map と ringbuf から C の構造体を読む
+## map と ringbuf で C の構造体を使う
 
 キーが `u32` の HASH・ARRAY で `__type(value, struct syscall_state)` を宣言すると、生成器がオブジェクトの BTF から値の型と配置を読み取ります。`tracer.bpf.o` の次の定義からは `Tracer::SyscallState` が生成されます。
 
@@ -156,7 +156,18 @@ struct syscall_state {
 };
 ```
 
-`map[key]` は取得時点の読み取り専用コピーを返します。HASH の `each_pair` と `delete` でも同じ型の値を取得でき、キーがなければ検索・削除は `nil` を返します。構造体の `[]=` による書き込みは未対応です。
+`map[key]` は取得時点の読み取り専用コピーを返します。HASH の `each_pair` と `delete` でも同じ型の値を取得でき、キーがなければ検索・削除は `nil` を返します。
+
+```ruby
+inflight = bpf.maps.inflight
+inflight[tid] = Tracer::SyscallState.new(tid: tid, comm: "worker".ljust(16, "\0"))
+state = inflight[tid]
+inflight[tid] = state.with(ret: -2)
+```
+
+`new` は省略したフィールドとパディングをゼロで初期化します。`with` は指定したフィールドを変更したコピーを返し、ほかのフィールドとパディングを保持します。キーワードに `nil` を渡した場合は省略扱いです。整数は C の型の範囲内で、配列の要素数と文字列のバイト長は宣言どおりに指定します。メンバー名 `with` は予約されています。
+
+カーネルに書き込むのは `map[key] = value` を実行したときだけです。生成した構造体クラスの値を渡すと、値全体を置き換えます。読み出しから書き戻しまでの間に BPF が更新したフィールドは、古い値で上書きされる可能性があります。
 
 ringbuf でも同じクラスを使えます。`melocore.toml` に BPF 側の map 名と構造体のタグ名を指定して再生成します。
 

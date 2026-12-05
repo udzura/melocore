@@ -145,7 +145,7 @@ Both calls return the total number delivered, including `0` for an empty read. `
 
 The [BPF fixture](test/generator/ring_events.bpf.c) emits binary records to two maps on different syscalls. The [Ruby integration test](test/integration/ring_events.rb) shows both polling modes.
 
-## Read C structs from maps and ring buffers
+## Use C structs in maps and ring buffers
 
 For a `u32`-keyed HASH or ARRAY declared with `__type(value, struct syscall_state)`, Melocore discovers the layout from the object's BTF. In `tracer.bpf.o`, this definition generates `Tracer::SyscallState`.
 
@@ -158,7 +158,18 @@ struct syscall_state {
 };
 ```
 
-`map[key]` returns a read-only snapshot. HASH also supports `each_pair` and `delete` with the same value type. A missing hash key returns `nil`. Struct maps support no `[]=` operation.
+`map[key]` returns an immutable snapshot. HASH also supports `each_pair` and `delete` with the same value type. A missing hash key returns `nil`.
+
+```ruby
+inflight = bpf.maps.inflight
+inflight[tid] = Tracer::SyscallState.new(tid: tid, comm: "worker".ljust(16, "\0"))
+state = inflight[tid]
+inflight[tid] = state.with(ret: -2)
+```
+
+`new` zero-fills omitted fields and padding. `with` copies the snapshot, preserving omitted fields and padding. A keyword set to `nil` acts like an omitted field. Integers must fit the C type, arrays must have the declared element count and binary strings must have the declared byte length. The member name `with` is reserved.
+
+Only `map[key] = value` writes to the kernel. It requires the generated struct type and replaces the entire value. A read followed by a write can overwrite concurrent BPF updates to any field.
 
 A ring buffer can use the same class. In `melocore.toml`, map its BPF name to the struct tag, then regenerate.
 

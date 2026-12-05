@@ -1,12 +1,40 @@
+def encode_member(name, member)
+  if member.format.empty?
+    return "MelocoreStructValue.bytes(\"#{name}\", #{name}, #{member.size})"
+  end
+  bits = member.width * 8
+  # Keep 64-bit limits as literals: shifting into bit 63 can overflow Spinel.
+  if bits == 64
+    min = member.signed ? "-9223372036854775808" : "0"
+    max = member.signed ? "9223372036854775807" : "18446744073709551615"
+  else
+    min = member.signed ? (-(1 << (bits - 1))).to_s : "0"
+    max = ((1 << (member.signed ? bits - 1 : bits)) - 1).to_s
+  end
+  if member.array
+    "MelocoreStructValue.integers(\"#{name}\", #{name}, #{member.size / member.width}, #{min}, #{max}).pack(\"#{member.format}*\")"
+  else
+    "[MelocoreStructValue.integer(\"#{name}\", #{name}, #{min}, #{max})].pack(\"#{member.format}\")"
+  end
+end
+
 def render_layout(type, layout)
+  params = layout.members.keys.map { |name| "#{name}: nil" }.join(", ")
+  args = layout.members.keys.map { |name| "#{name}: #{name}" }.join(", ")
   source = <<~RUBY
     class #{type}
-      def initialize(bytes)
-        @bytes = bytes.freeze
-      end
+      attr_reader :__bytes
+
+      def initialize(__raw = nil, #{params})
+        @__bytes = __raw.nil? ? "\\0".b * #{layout.size} : MelocoreStructValue.bytes("#{type}", __raw, #{layout.size})
   RUBY
   layout.members.each do |name, member|
-    read = "@bytes.byteslice(#{member.offset}, #{member.size})"
+    source << "    @__bytes[#{member.offset}, #{member.size}] = #{encode_member(name, member)} unless #{name}.nil?\n"
+  end
+  source << "    @__bytes.freeze\n  end\n"
+  source << "\n  def with(#{params})\n    #{type}.new(@__bytes, #{args})\n  end\n"
+  layout.members.each do |name, member|
+    read = "@__bytes.byteslice(#{member.offset}, #{member.size})"
     unless member.format.empty?
       read += member.array ? ".unpack(\"#{member.format}*\")" : ".unpack1(\"#{member.format}\")"
     end
@@ -26,6 +54,14 @@ def render_struct_map(type, kind, size)
 
       def decode(value)
         #{type}.new(value.get_string(0, #{size}))
+      end
+
+      def []=(index, record)
+        raise TypeError, "expected #{type}" unless record.is_a?(#{type})
+        key = key_buffer(index)
+        value = IO::Buffer.new(#{size})
+        value.set_string(record.__bytes)
+        update_value(key, value)
       end
     end
   RUBY
