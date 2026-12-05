@@ -1,4 +1,7 @@
 module Melocore
+  class RecordSizeError < RuntimeError
+  end
+
   # Outside Linux's -errno range. Returning it from the sample callback
   # advances the consumer by one record and returns control to Ruby.
   SAMPLE_READY = -4096
@@ -26,6 +29,8 @@ def melocore_ring_sample(_ctx, data, size)
 end
 
 class MelocoreRingBuffer
+  attr_reader :name
+
   def initialize(session, name, capacity)
     @session = session
     @name = name
@@ -106,5 +111,33 @@ class MelocoreRingBuffer
         nil
       end
     end
+  end
+end
+
+# Both views borrow the session's reader, so registration and close always
+# operate on the same subscription and native handle.
+module MelocoreRingView
+  def initialize(reader)
+    @reader = reader
+  end
+
+  def close
+    @reader.close
+  end
+
+  def poll(timeout_ms: 100)
+    raise ArgumentError, "poll requires a block" unless block_given?
+    @reader.poll(timeout_ms: timeout_ms) { |bytes| yield decode(bytes) }
+  end
+
+  def each_record
+    raise ArgumentError, "each_record requires a block" unless block_given?
+    @reader.each_record { |bytes| yield decode(bytes) }
+  end
+
+  def open_ring_buffer(&handler)
+    raise ArgumentError, "open_ring_buffer requires a block" unless handler
+    @reader.open_ring_buffer { |bytes| handler.call(decode(bytes)) }
+    self
   end
 end

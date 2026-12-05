@@ -15,6 +15,9 @@ struct dns_event {
     __u8 message[12 + 255 + 4];
 };
 
+/* Retain the ring buffer record layout in BTF for melocore gen. */
+struct dns_event *dns_event_type __attribute__((used));
+
 SEC("tcx/egress")
 int observe_query(struct __sk_buff *skb)
 {

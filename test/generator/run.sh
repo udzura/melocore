@@ -74,6 +74,13 @@ RUBY
     spinel -I "$PWD" -E "$app/check_elf.rb" "$elf"
 done
 
+# Skipped maps still supply BTF types for configured ring buffers.
+"${CLANG:-clang}" -target bpfel -O2 -g "${includes[@]}" -c test/integration/records.bpf.c -o "$work/records.bpf.o"
+"$work/dist/bin/melocore" gen "$work/records.bpf.o" --config test/integration/melocore.toml \
+    --skip-map inflight --skip-map latest --out "$work"
+grep -Fxq 'class Records::SyscallState' "$work/generated/records.rb"
+if grep -Eq 'def inflight|def latest' "$work/generated/records.rb"; then exit 1; fi
+
 # Run the distributed generator with different working, input and output directories.
 cd "$project"
 cli="$work/dist/bin/melocore"
@@ -118,3 +125,11 @@ printf '[objects.ring_events]\nskip_map = []\n' > melocore.toml
 expect_error 'melocore.toml:2: unknown key'
 printf '[objects.ring_events]\nskip_maps = [1]\n' > melocore.toml
 expect_error 'melocore.toml:2: expected a quoted map name'
+printf '[objects.ring_events.ring_buffers]\nevents = "absent"\n' > melocore.toml
+expect_error 'struct absent *absent_type __attribute__((used))'
+printf '[objects.ring_events.ring_buffers]\nmissing = "event"\n' > melocore.toml
+expect_error 'unknown ring buffer(s): missing'
+printf '[objects.ring_events.ring_buffers]\nring_buffer_consume = "event"\n' > melocore.toml
+expect_error 'expected a ring buffer map'
+printf '[objects.ring_events.ring_buffers]\nevents = "a"\nevents = "b"\n' > melocore.toml
+expect_error 'melocore.toml:3: duplicate events'

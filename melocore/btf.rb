@@ -1,15 +1,17 @@
 require_relative "sections"
+require_relative "structs"
 
 # libbpf resolves ELF relocations in DATASEC offsets when opening the object.
 module Btf
   RINGBUF = 27
 
   class MapDefinition
-    attr_reader :ruby_class, :entries
+    attr_reader :ruby_class, :entries, :layout
 
-    def initialize(ruby_class, entries)
+    def initialize(ruby_class, entries, layout)
       @ruby_class = ruby_class
       @entries = entries
+      @layout = layout
     end
   end
 
@@ -25,9 +27,11 @@ module Btf
   ffi_func :bpf_map__name, [:ptr], :str
   ffi_func :bpf_map__type, [:ptr], :int
   ffi_func :bpf_map__max_entries, [:ptr], :uint32
+  ffi_func :bpf_map__value_size, [:ptr], :uint32
   ffi_func :bpf_map__btf_key_type_id, [:ptr], :uint32
   ffi_func :bpf_map__btf_value_type_id, [:ptr], :uint32
   ffi_func :btf__resolve_type, [:ptr, :uint32], :int
+  ffi_func :btf__type_cnt, [:ptr], :uint32
   ffi_func :btf__find_by_name_kind, [:ptr, :str, :uint32], :int
   ffi_func :btf__type_by_id, [:ptr, :uint32], :ptr
   ffi_func :btf__name_by_offset, [:ptr, :uint32], :str
@@ -55,8 +59,9 @@ module Btf
     false
   end
 
-  def self.maps_for(obj, btf, skip_maps = [])
+  def self.maps_for(obj, btf, skip_maps, ring_buffers)
     maps = {}
+    layouts = {}
     missing = skip_maps.dup
     map = nil
     while (map = Btf.bpf_object__next_map(obj, map)) != nil
@@ -68,19 +73,34 @@ module Btf
         end
         identifier(name)
         type = Btf.bpf_map__type(map)
-        ruby_class = case type
-                     when RINGBUF then "MelocoreRingBuffer"
-                     when 1, 2
-                       unless unsigned?(btf, Btf.bpf_map__btf_key_type_id(map), 4) && unsigned?(btf, Btf.bpf_map__btf_value_type_id(map), 8)
-                         raise "#{name}: expected u32 key and u64 value"
-                       end
-                       type == 1 ? "MelocoreHashMap" : "MelocoreArrayMap"
-                     else raise "#{name}: unsupported BPF map type #{type}"
-                     end
-        maps[name] = MapDefinition.new(ruby_class, Btf.bpf_map__max_entries(map))
+        if ring_buffers.key?(name) && type != RINGBUF
+          raise "#{name}: expected a ring buffer map"
+        end
+        layout = nil
+        case type
+        when RINGBUF
+          ruby_class = "MelocoreRingBuffer"
+          if ring_buffers.key?(name)
+            id = struct_id(btf, ring_buffers[name], name)
+            layout = struct_layout(btf, id, layouts, name)
+          end
+        when 1, 2
+          ruby_class = type == 1 ? "MelocoreHashMap" : "MelocoreArrayMap"
+          raise "#{name}: expected u32 key" unless unsigned?(btf, Btf.bpf_map__btf_key_type_id(map), 4)
+          value_id = Btf.bpf_map__btf_value_type_id(map)
+          unless unsigned?(btf, value_id, 8)
+            layout = struct_layout(btf, value_id, layouts, name)
+            raise "#{name}: BTF size differs from map value size" unless layout.size == Btf.bpf_map__value_size(map)
+          end
+        else
+          raise "#{name}: unsupported BPF map type #{type}"
+        end
+        maps[name] = MapDefinition.new(ruby_class, Btf.bpf_map__max_entries(map), layout)
       end
     end
     raise "unknown map(s) to skip: #{missing.join(', ')}" unless missing.empty?
+    unknown = ring_buffers.keys - maps.keys - skip_maps
+    raise "unknown ring buffer(s): #{unknown.join(', ')}" unless unknown.empty?
     maps
   end
 

@@ -1,11 +1,10 @@
 module DnsQuestion
   # Decode the first question in the captured DNS message. Its name starts
   # at offset 12, so there is no earlier domain name to compress against.
-  def self.format_record(record)
-    return nil if record.bytesize < 19
-    length = record.unpack1("v")
-    return nil unless length.between?(17, 271) && record.bytesize >= 19 + length
-    message = record.byteslice(19, length)
+  def self.format_record(event)
+    length = event.captured
+    message = event.message
+    return nil unless length.between?(17, message.bytesize)
     pos = 12
     labels = []
     loop do
@@ -27,9 +26,9 @@ module DnsQuestion
     end
     return nil if pos - 12 > 255 || pos + 4 > length
     qtype = message.byteslice(pos, 2).unpack1("n")
-    destination = case record.getbyte(2)
-                  when 4 then record.byteslice(3, 4).bytes.join(".")
-                  when 6 then record.byteslice(3, 16).unpack("n8").map { |part| part.to_s(16) }.join(":")
+    destination = case event.version
+                  when 4 then event.destination.byteslice(0, 4).bytes.join(".")
+                  when 6 then event.destination.unpack("n8").map { |part| part.to_s(16) }.join(":")
                   else return nil
                   end
     "dst=#{destination} qname=#{labels.join(".")}. qtype=#{qtype}"

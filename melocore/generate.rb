@@ -37,7 +37,8 @@ def generate(source, out, config = nil, skipped = [])
   name = File.basename(source).delete_suffix(".bpf.o")
   raise "expected a .bpf.o filename" unless File.basename(source) == "#{name}.bpf.o"
   klass = program_class(name)
-  skip_maps = MelocoreConfig.skip_maps(config, name) | skipped
+  settings = MelocoreConfig.read(config, name)
+  skip_maps = settings.skip_maps | skipped
   bytes = File.binread(source)
   raise "expected a little-endian BPF ELF" unless bytes.bytesize >= 20 && bytes.start_with?("\x7fELF".b) && bytes.getbyte(5) == 1 && bytes.byteslice(18, 2).unpack1("v") == 247
   obj = Btf.bpf_object__open_mem(bytes, bytes.bytesize, nil)
@@ -47,7 +48,7 @@ def generate(source, out, config = nil, skipped = [])
     btf = Btf.bpf_object__btf(obj)
     raise "missing BTF; compile with -g" if btf == nil
     tcx = Btf.uses_tcx?(obj)
-    maps = Btf.maps_for(obj, btf, skip_maps)
+    maps = Btf.maps_for(obj, btf, skip_maps, settings.ring_buffers)
     fields = Btf.fields_for(btf)
   ensure
     Btf.bpf_object__close(obj)

@@ -83,7 +83,7 @@ melocore gen build/tracer.bpf.o --config config/tracing.toml --out app \
   --skip-map debug_counts --skip-map samples
 ```
 
-The supported TOML subset consists of `[objects.NAME]` tables and `skip_maps` arrays of single- or double-quoted names without escapes. Comments, multiline arrays and trailing commas are supported. Use exact, case-sensitive BPF map names. Unknown keys, missing maps in the selected object and missing explicit config files are errors.
+The generator accepts `[objects.NAME]` with a `skip_maps` array and `[objects.NAME.ring_buffers]` with struct names. Quote names in values using single or double quotes without escapes. Comments, multiline arrays and trailing commas are supported. Use exact, case-sensitive BPF map names. Unknown keys, missing maps in the selected object and missing explicit config files are errors.
 
 ## Control loading and attachment
 
@@ -100,7 +100,7 @@ end
 
 Omitting a keyword argument to `run` preserves the initial value from the BPF program. `open` yields before loading, so you can set configuration fields before `load!` and access maps after it. Operations performed out of order and access after `close` raise `Melocore::StateError`. You can call `close` more than once.
 
-The prototype supports programs that libbpf can attach with `bpf_program__attach`, TCX ingress and egress programs, `u32` fields in `.rodata`, array and hash maps with `u32` keys and `u64` values, and ring buffer maps. Use lowercase snake_case names for Ruby accessors. The generator reports unsupported user-defined maps and `.rodata` types as errors.
+The prototype supports programs that libbpf can attach with `bpf_program__attach`, TCX ingress and egress programs, `u32` fields in `.rodata`, array and hash maps with `u32` keys and `u64` or struct values, and ring buffer maps. Use lowercase snake_case names for Ruby accessors. The generator reports unsupported user-defined maps and `.rodata` types as errors.
 
 ## Count execs by UID
 
@@ -144,6 +144,59 @@ count = bpf.maps.ring_buffer_consume    # Drain available records without waitin
 Both calls return the total number delivered, including `0` for an empty read. `ring_buffer_poll(0)` checks readiness immediately. With no argument or `-1`, it waits indefinitely. Each map has one handler, which a later `open_ring_buffer` can replace. Exceptions propagate to the caller and later records remain available. Calling either collection method with no registered map raises `Melocore::StateError`. Regenerate existing ring buffer skeletons with `make generate` to expose the collection methods. If a BPF map has the same name as either method, its generated accessor gains a `map_` prefix (repeated if needed).
 
 The [BPF fixture](test/generator/ring_events.bpf.c) emits binary records to two maps on different syscalls. The [Ruby integration test](test/integration/ring_events.rb) shows both polling modes.
+
+## Use C structs in maps and ring buffers
+
+For a `u32`-keyed HASH or ARRAY declared with `__type(value, struct syscall_state)`, Melocore discovers the layout from the object's BTF. In `tracer.bpf.o`, this definition generates `Tracer::SyscallState`.
+
+```c
+struct syscall_state {
+    __u32 tid;
+    __s64 ret;
+    __u64 args[6];
+    char comm[16];
+};
+```
+
+`map[key]` returns an immutable snapshot. HASH also supports `each_pair` and `delete` with the same value type. A missing hash key returns `nil`.
+
+```ruby
+inflight = bpf.maps.inflight
+inflight[tid] = Tracer::SyscallState.new(tid: tid, comm: "worker".ljust(16, "\0"))
+state = inflight[tid]
+inflight[tid] = state.with(ret: -2)
+```
+
+`new` zero-fills omitted fields and padding. `with` copies the snapshot, preserving omitted fields and padding. A keyword set to `nil` acts like an omitted field. Integers must fit the C type, arrays must have the declared element count and binary strings must have the declared byte length. The member name `with` is reserved.
+
+Only `map[key] = value` writes to the kernel. It requires the generated struct type and replaces the entire value. A read followed by a write can overwrite concurrent BPF updates to any field.
+
+A ring buffer can use the same class. In `melocore.toml`, map its BPF name to the struct tag, then regenerate.
+
+```toml
+[objects.tracer.ring_buffers]
+events = "syscall_state"
+```
+
+```ruby
+Tracer.run(target_tgid: pid) do |bpf|
+  state = bpf.maps.inflight[tid]
+  puts state.args[0] if state
+
+  bpf.maps.events.typed.open_ring_buffer do |event|
+    puts "tid=#{event.tid} ret=#{event.ret}"
+  end
+  loop { bpf.maps.ring_buffer_poll(100) }
+end
+```
+
+Use `.typed` with `each_record`, `poll` or `open_ring_buffer`. Omitting it yields binary strings. Both views share the reader and its single registration. Each typed record must match the struct size, including padding. A mismatch consumes that record and raises `Melocore::RecordSizeError` with the map name and both sizes. Later records remain available.
+
+Fields are decoded on access using BTF offsets. Supported fields are signed and unsigned 8-, 16-, 32- and 64-bit integers and one-dimensional fixed arrays of them. Arrays of plain `char` or unsigned bytes return binary strings including NULs. Other arrays return integers in a Ruby array. Use snake_case struct tags and member names. The generator rejects unsupported layouts, including pointers, nested structs, bitfields and flexible arrays.
+
+A skipped map can still supply the struct's BTF. For a ring-only type that Clang omits even with `-g`, add a file-scope declaration such as `struct syscall_state *syscall_state_type __attribute__((used));`. This adds a pointer to `.bss`. See the [DNS logger](examples/dns_queries).
+
+Struct accessors require a newer runtime than `v0.2.0`. To try them with a standalone CLI, set `melocore = { path = "/path/to/melocore" }` under `[dependencies]` in `spin.toml`, pointing to the matching checkout.
 
 ## Attach to a kernel function
 

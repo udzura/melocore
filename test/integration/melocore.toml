@@ -1,0 +1,3 @@
+[objects.records.ring_buffers]
+events = "syscall_state"
+notices = "notice"

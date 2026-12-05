@@ -81,7 +81,7 @@ melocore gen build/tracer.bpf.o --config config/tracing.toml --out app \
   --skip-map debug_counts --skip-map samples
 ```
 
-対応する TOML 構文は `[objects.NAME]` テーブルと `skip_maps` の文字列配列です。名前はシングルクォートかダブルクォートで囲み、エスケープなしで記述します。コメント、複数行の配列、末尾のカンマも使えます。BPF 側の map 名は大文字・小文字を含めて完全一致で指定します。未知のキー、選択したオブジェクトに存在しない map、`--config` で指定したファイルが見つからない場合はエラーになります。
+`[objects.NAME]` に `skip_maps` の配列、`[objects.NAME.ring_buffers]` に構造体名を指定できます。値に使う名前はシングルクォートかダブルクォートで囲み、エスケープなしで記述します。コメント、複数行の配列、末尾のカンマも使えます。BPF 側の map 名は大文字・小文字を含めて完全一致で指定します。未知のキー、選択したオブジェクトに存在しない map、`--config` で指定したファイルが見つからない場合はエラーになります。
 
 ## 明示的にロードする
 
@@ -98,7 +98,7 @@ end
 
 `run` のキーワード省略時は BPF 側の初期値を使います。`open` はロード前にブロックを呼びます。設定はロード前、map の読み書きはロード後に行います。順序違反と close 後のアクセスは `Melocore::StateError` になります。`close` は複数回呼べます。
 
-試作の対象は libbpf が `bpf_program__attach` でアタッチできるプログラム、TCX ingress / egress プログラム、u32 の .rodata フィールド、u32 キーと u64 値の ARRAY・HASH map、RINGBUF map です。Ruby アクセサには小文字の snake_case 名を使います。生成器は対象外の通常 map や .rodata 型をエラーとして報告します。
+試作の対象は libbpf が `bpf_program__attach` でアタッチできるプログラム、TCX ingress / egress プログラム、u32 の .rodata フィールド、キーが u32 で値が u64 または構造体の ARRAY・HASH map、RINGBUF map です。Ruby アクセサには小文字の snake_case 名を使います。生成器は対象外の通常 map や .rodata 型をエラーとして報告します。
 
 ## UID 別に exec を数える
 
@@ -142,6 +142,59 @@ count = bpf.maps.ring_buffer_consume    # 待たずに各 map の未読レコー
 戻り値はブロックに渡した合計件数で、空なら `0` です。`ring_buffer_poll(0)` は即時確認、引数省略または `-1` は無期限待機です。ブロックは map ごとに 1 つで、再登録すると置き換わります。ブロックの例外は呼び出し元に伝わり、後続のレコードは次回読み出せます。登録がない状態でどちらかを呼ぶと `Melocore::StateError` になります。既存プロジェクトでは `make generate` でスケルトンを再生成すると `bpf.maps` の両メソッドを利用できます。BPF map 名がどちらかのメソッド名と重なる場合は、その map のアクセサに `map_` が付きます（重複が解消するまで繰り返します）。
 
 [BPF フィクスチャ](test/generator/ring_events.bpf.c) は対象のシステムコールに応じて 2 つの map にバイナリレコードを送ります。[Ruby の実機テスト](test/integration/ring_events.rb) で両方の読み方を確認できます。
+
+## map と ringbuf で C の構造体を使う
+
+キーが `u32` の HASH・ARRAY で `__type(value, struct syscall_state)` を宣言すると、生成器がオブジェクトの BTF から値の型と配置を読み取ります。`tracer.bpf.o` の次の定義からは `Tracer::SyscallState` が生成されます。
+
+```c
+struct syscall_state {
+    __u32 tid;
+    __s64 ret;
+    __u64 args[6];
+    char comm[16];
+};
+```
+
+`map[key]` は取得時点の読み取り専用コピーを返します。HASH の `each_pair` と `delete` でも同じ型の値を取得でき、キーがなければ検索・削除は `nil` を返します。
+
+```ruby
+inflight = bpf.maps.inflight
+inflight[tid] = Tracer::SyscallState.new(tid: tid, comm: "worker".ljust(16, "\0"))
+state = inflight[tid]
+inflight[tid] = state.with(ret: -2)
+```
+
+`new` は省略したフィールドとパディングをゼロで初期化します。`with` は指定したフィールドを変更したコピーを返し、ほかのフィールドとパディングを保持します。キーワードに `nil` を渡した場合は省略扱いです。整数は C の型の範囲内で、配列の要素数と文字列のバイト長は宣言どおりに指定します。メンバー名 `with` は予約されています。
+
+カーネルに書き込むのは `map[key] = value` を実行したときだけです。生成した構造体クラスの値を渡すと、値全体を置き換えます。読み出しから書き戻しまでの間に BPF が更新したフィールドは、古い値で上書きされる可能性があります。
+
+ringbuf でも同じクラスを使えます。`melocore.toml` に BPF 側の map 名と構造体のタグ名を指定して再生成します。
+
+```toml
+[objects.tracer.ring_buffers]
+events = "syscall_state"
+```
+
+```ruby
+Tracer.run(target_tgid: pid) do |bpf|
+  state = bpf.maps.inflight[tid]
+  puts state.args[0] if state
+
+  bpf.maps.events.typed.open_ring_buffer do |event|
+    puts "tid=#{event.tid} ret=#{event.ret}"
+  end
+  loop { bpf.maps.ring_buffer_poll(100) }
+end
+```
+
+`.typed` は `each_record`、`poll`、`open_ring_buffer` で使えます。省略するとバイナリ文字列を受け取ります。どちらも同じ reader と1件の登録を共有します。レコード長がパディングを含む構造体サイズと違うと、そのレコードを消費し、map 名・期待サイズ・実サイズを含む `Melocore::RecordSizeError` を送出します。後続のレコードは次回読み出せます。
+
+フィールドはアクセス時に BTF のオフセットを使って読み出します。符号付き・符号なしの 8・16・32・64 bit 整数と、その固定長の1次元配列に対応します。`char` と符号なしバイトの配列は NUL を含むバイナリ文字列、ほかの整数配列は Ruby の整数配列を返します。構造体のタグ名とメンバー名には snake_case を使います。ポインタ、入れ子の構造体、ビットフィールド、可変長配列などは生成時にエラーになります。
+
+`skip_maps` に指定した map の値の型も BTF から取得できます。ringbuf 専用の型が `-g` を付けても BTF に残らない場合は、C のファイルスコープに `struct syscall_state *syscall_state_type __attribute__((used));` のような宣言を追加します。`.bss` にポインタ1個分の領域が増えます。[DNS ロガーの例](examples/dns_queries)
+
+構造体アクセサには `v0.2.0` より新しいランタイムが必要です。単体 CLI で試す場合は `spin.toml` の `[dependencies]` に `melocore = { path = "/path/to/melocore" }` を設定し、CLI と同じ版のチェックアウトを指定します。
 
 ## 固定のカーネル関数にアタッチする
 
