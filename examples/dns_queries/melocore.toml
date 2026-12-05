@@ -1,0 +1,2 @@
+[objects.dns_queries.ring_buffers]
+events = "dns_event"
