@@ -51,7 +51,7 @@ spin build
 
 `init` creates `spin.toml`, `melocore.toml`, `bin/example.rb`, `src/example.bpf.c`, a Makefile, and a Git ignore file. Existing files are preserved. After editing the BPF source, repeat `make generate` and `spin build`. The Makefile compiles the C source and calls `melocore gen build/example.bpf.o`. With a prebuilt object you can also run `melocore gen path/to/example.bpf.o --out DIR` directly. The output directory defaults to the current directory. `gen` writes only under `generated/`. It also works in projects with their own build system.
 
-When initializing a project, a CLI built in the checkout creates a local path dependency on the Melocore runtime. A standalone CLI writes the project's Git URL and `ref = "v0.2.0"` to the new application's `spin.toml`. Spin resolves this dependency when it builds the application. To run the example with a distributed generator, use `make generate MELOCORE=/path/to/melocore`.
+When initializing a project, a CLI built in the checkout creates a local path dependency on the Melocore runtime. A standalone CLI writes the project's Git URL and `ref = "v0.3.0"` to the new application's `spin.toml`. Spin resolves this dependency when it builds the application. To run the example with a distributed generator, use `make generate MELOCORE=/path/to/melocore`.
 
 The generator opens the ELF object with libbpf and uses its BTF metadata to read map names, element types, array lengths, variable names, and the offsets that the loader resolves for `.rodata` fields. The generated application calls libbpf through Spinel FFI. For the exec counter, the generator writes two Ruby files:
 
@@ -196,7 +196,7 @@ Fields are decoded on access using BTF offsets. Supported fields are signed and 
 
 A skipped map can still supply the struct's BTF. For a ring-only type that Clang omits even with `-g`, add a file-scope declaration such as `struct syscall_state *syscall_state_type __attribute__((used));`. This adds a pointer to `.bss`. See the [DNS logger](examples/dns_queries).
 
-Struct accessors require a newer runtime than `v0.2.0`. To try them with a standalone CLI, set `melocore = { path = "/path/to/melocore" }` under `[dependencies]` in `spin.toml`, pointing to the matching checkout.
+To use struct accessors in an existing project, update the Melocore Git dependency in `spin.toml` to `ref = "v0.3.0"` and regenerate the skeleton with the matching CLI.
 
 ## Attach to a kernel function
 

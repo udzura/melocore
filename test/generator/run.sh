@@ -15,7 +15,7 @@ cli="$PWD/build/bin/melocore"
 mkdir -p "$work/dist/bin"
 cp "$cli" "$work/dist/bin/melocore"
 "$work/dist/bin/melocore" init "$work/standalone"
-grep -Fxq 'melocore = { git = "https://github.com/udzura/melocore.git", ref = "v0.2.0" }' "$work/standalone/spin.toml"
+grep -Fxq 'melocore = { git = "https://github.com/udzura/melocore.git", ref = "v0.3.0" }' "$work/standalone/spin.toml"
 
 # Initialize once, then regenerate after a user edit to the BPF source.
 project="$work/starter"
