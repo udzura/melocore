@@ -70,3 +70,48 @@ abort "Embedded ELF differs from $name.bpf.o" unless ${class_name}Elf::BYTES == 
 RUBY
     spinel -I "$PWD" -E "$app/check_elf.rb" "$elf"
 done
+
+# Run the distributed generator with different working, input and output directories.
+cd "$project"
+cli="$work/dist/bin/melocore"
+cat > melocore.toml <<'TOML'
+[objects.ring_events]
+skip_maps = [
+    "notices", # Keep the other ring buffer.
+    'ring_buffer_consume',
+]
+[objects.wrong_value]
+skip_maps = ["small_values"]
+TOML
+"$cli" gen "$work/wrong_value.bpf.o" --out "$work/configured"
+elf="$work/ring_events.bpf.o"
+skeleton="$work/configured/generated/ring_events.rb"
+"$cli" gen "$elf" --out "$work/configured"
+grep -Fq 'def events' "$skeleton"
+if grep -Eq 'notices|ring_buffer_consume' "$skeleton"; then exit 1; fi
+diff -r "$work/ring_events/generated/embedded/ring_events" "$work/configured/generated/embedded/ring_events"
+
+printf '[objects.ring_events]\nskip_maps = ["events"]\n' > override.toml
+"$cli" gen --config override.toml "$elf" --out "$work/configured" --skip-map notices
+grep -Fq 'def ring_buffer_consume' "$skeleton"
+if grep -Eq 'def events|def notices|MelocoreRingBufferMaps' "$skeleton"; then exit 1; fi
+"$cli" gen "$elf" --out "$work/configured" --skip-map events --skip-map notices
+if grep -Eq 'def events|def notices|ring_buffer_consume' "$skeleton"; then exit 1; fi
+
+cp "$skeleton" "$work/before.rb"
+expect_error() {
+    local message=$1
+    shift
+    if "$cli" gen "$elf" --out "$work/configured" "$@" 2>"$work/stderr"; then
+        echo "Expected error: $message" >&2
+        exit 1
+    fi
+    grep -Fq "$message" "$work/stderr" || { cat "$work/stderr" >&2; exit 1; }
+    cmp "$work/before.rb" "$skeleton"
+}
+expect_error 'missing.toml' --config missing.toml
+expect_error 'unknown map(s) to skip: Notices' --skip-map Notices
+printf '[objects.ring_events]\nskip_map = []\n' > melocore.toml
+expect_error 'melocore.toml:2: unknown key'
+printf '[objects.ring_events]\nskip_maps = [1]\n' > melocore.toml
+expect_error 'melocore.toml:2: expected a quoted map name'

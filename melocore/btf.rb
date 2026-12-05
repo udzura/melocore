@@ -55,12 +55,18 @@ module Btf
     false
   end
 
-  def self.maps_for(obj, btf)
+  def self.maps_for(obj, btf, skip_maps = [])
     maps = {}
-    map = Btf.bpf_object__next_map(obj, nil)
-    while map != nil
+    missing = skip_maps.dup
+    map = nil
+    while (map = Btf.bpf_object__next_map(obj, map)) != nil
       if Btf.bpf_map__is_internal(map) == 0
-        name = identifier(Btf.bpf_map__name(map))
+        name = Btf.bpf_map__name(map)
+        if skip_maps.include?(name)
+          missing.delete(name)
+          next
+        end
+        identifier(name)
         type = Btf.bpf_map__type(map)
         ruby_class = case type
                      when RINGBUF then "MelocoreRingBuffer"
@@ -73,8 +79,8 @@ module Btf
                      end
         maps[name] = MapDefinition.new(ruby_class, Btf.bpf_map__max_entries(map))
       end
-      map = Btf.bpf_object__next_map(obj, map)
     end
+    raise "unknown map(s) to skip: #{missing.join(', ')}" unless missing.empty?
     maps
   end
 

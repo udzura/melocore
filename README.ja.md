@@ -60,6 +60,29 @@ spin build
 
 同梱の BPF ソースを編集したら、例のディレクトリで `make generate`、続いて `spin build` を実行します。BPF 対応 Clang と Linux/libbpf ヘッダが必要です。初回もこの手順で BPF ソースから ELF を生成します。
 
+## BPF 側だけで使う map を指定する
+
+構造体を値に持つ HASH など、BPF 側だけで使う map があれば、Makefile と同じディレクトリに `melocore.toml` を置きます。
+
+```toml
+[objects.tracer]
+skip_maps = ["inflight", "scratch"]
+
+[objects.profiler]
+skip_maps = ["stacks"]
+```
+
+`melocore gen build/tracer.bpf.o` はカレントディレクトリの `melocore.toml` を読み、`[objects.tracer]` を選びます。指定した map については Ruby 向けの名前・型の検査とアクセサ生成を省きます。埋め込む ELF にはすべての map が残り、libbpf がロードします。
+
+`--config PATH` で別の設定ファイルを選べます。`--out` は出力先だけを決めます。`--skip-map NAME` は設定の一覧に名前を追加します。繰り返し指定でき、設定ファイルなしでも使えます。
+
+```sh
+melocore gen build/tracer.bpf.o --config config/tracing.toml --out app \
+  --skip-map debug_counts --skip-map samples
+```
+
+対応する TOML 構文は `[objects.NAME]` テーブルと `skip_maps` の文字列配列です。名前はシングルクォートかダブルクォートで囲み、エスケープなしで記述します。コメント、複数行の配列、末尾のカンマも使えます。BPF 側の map 名は大文字・小文字を含めて完全一致で指定します。未知のキー、選択したオブジェクトに存在しない map、`--config` で指定したファイルが見つからない場合はエラーになります。
+
 ## 明示的にロードする
 
 ```ruby

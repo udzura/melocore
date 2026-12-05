@@ -62,6 +62,29 @@ The generator writes the embedded bytes first, then replaces the skeleton with o
 
 After editing the example's BPF source, run `make generate` and then `spin build` in the example directory, just as for the first build.
 
+## Keep maps private to BPF
+
+For maps used only by BPF, such as a hash with struct values, add an optional `melocore.toml` alongside your Makefile.
+
+```toml
+[objects.tracer]
+skip_maps = ["inflight", "scratch"]
+
+[objects.profiler]
+skip_maps = ["stacks"]
+```
+
+`melocore gen build/tracer.bpf.o` reads `melocore.toml` in the current directory and selects `[objects.tracer]`. The generator skips Ruby name and type checks and omits accessors for the listed maps. The embedded ELF still contains every map for libbpf to load.
+
+Use `--config PATH` to select a different file. `--out` controls only the output directory. Each `--skip-map NAME` adds a name to the selected list and also works without a configuration file.
+
+```sh
+melocore gen build/tracer.bpf.o --config config/tracing.toml --out app \
+  --skip-map debug_counts --skip-map samples
+```
+
+The supported TOML subset consists of `[objects.NAME]` tables and `skip_maps` arrays of single- or double-quoted names without escapes. Comments, multiline arrays and trailing commas are supported. Use exact, case-sensitive BPF map names. Unknown keys, missing maps in the selected object and missing explicit config files are errors.
+
 ## Control loading and attachment
 
 ```ruby
