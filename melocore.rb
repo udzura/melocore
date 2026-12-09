@@ -2,7 +2,9 @@ module Melocore
   class StateError < RuntimeError
   end
 
-  ENOENT = 2
+  # Spinel otherwise infers an integer for Errno::ENOENT in dependencies.
+  BPF_ENOENT = 2
+  BPF_PROG_TYPE_STRUCT_OPS = 27
 
   ffi_lib "bpf"
   ffi_func :bpf_object__open_file, [:str, :ptr], :ptr
@@ -12,6 +14,9 @@ module Melocore
   ffi_func :bpf_object__load, [:ptr], :int
   ffi_func :bpf_object__next_program, [:ptr, :ptr], :ptr
   ffi_func :bpf_program__attach, [:ptr], :ptr
+  ffi_func :bpf_program__type, [:ptr], :int
+  ffi_func :bpf_map__attach_struct_ops, [:ptr], :ptr
+  ffi_write_i32 :set_hid_id, 0
   ffi_func :bpf_program__section_name, [:ptr], :str
   ffi_func :bpf_program__name, [:ptr], :str
   ffi_func :bpf_link__destroy, [:ptr], :int
@@ -42,7 +47,7 @@ end
 class MelocoreSession
   attr_reader :ring_registry
 
-  def initialize(name, elf: nil)
+  def initialize(name, elf: nil, hid_maps: [])
     @object = if elf.nil?
                 Melocore.bpf_object__open_file(name, nil)
               else
@@ -51,18 +56,38 @@ class MelocoreSession
     rc = Melocore.libbpf_get_error(@object)
     Melocore.check("open #{name}", rc)
     @state = :open
+    @hid_maps = hid_maps
     @links = []
     @ring_registry = MelocoreRingRegistry.new
     @close_mutex = Mutex.new
   end
 
-  def load!
+  def load!(hid_id: nil)
     raise Melocore::StateError, "load! requires an open object" unless @state == :open
+    configure_hid(hid_id) unless @hid_maps.empty? && hid_id.nil?
     rc = Melocore.bpf_object__load(@object)
     close if rc < 0
     Melocore.check("load", rc)
     @state = :loaded
   end
+
+  def configure_hid(hid_id)
+    if @hid_maps.empty?
+      raise ArgumentError, "object has no HID struct_ops"
+    end
+    unless hid_id.is_a?(Integer) && hid_id.between?(0, 0x7fffffff)
+      raise ArgumentError, "expected a nonnegative HID device ID"
+    end
+    @hid_maps.each do |name|
+      size = IO::Buffer.new(8)
+      data = Melocore.bpf_map__initial_value(find_map(name), size)
+      if data == nil || size.get_value(:u64, 0) < 4
+        raise "#{name}: HID struct_ops requires libbpf 1.5 or newer"
+      end
+      Melocore.set_hid_id(data, hid_id)
+    end
+  end
+  private :configure_hid
 
   def attach!
     attach_programs { |program| Melocore.bpf_program__attach(program) }
@@ -72,21 +97,31 @@ class MelocoreSession
     raise Melocore::StateError, "attach! requires a loaded object" unless @state == :loaded
     program = Melocore.bpf_object__next_program(@object, nil)
     while program != nil
-      link = yield program
-      rc = Melocore.libbpf_get_error(link)
-      if rc < 0
-        name = Melocore.bpf_program__name(program)
-        section = Melocore.bpf_program__section_name(program)
-        close
-        Melocore.check("attach #{name} (#{section})", rc)
+      # struct_ops callbacks are attached together through their map.
+      if @hid_maps.empty? || Melocore.bpf_program__type(program) != Melocore::BPF_PROG_TYPE_STRUCT_OPS
+        keep_link(yield(program)) do
+          "#{Melocore.bpf_program__name(program)} (#{Melocore.bpf_program__section_name(program)})"
+        end
       end
-      @links << MelocoreLink.new(link)
       program = Melocore.bpf_object__next_program(@object, program)
+    end
+    @hid_maps.each do |name|
+      keep_link(Melocore.bpf_map__attach_struct_ops(find_map(name))) { "#{name} (hid_bpf_ops)" }
     end
     @state = :attached
   end
 
-  private :attach_programs
+  def keep_link(link)
+    rc = Melocore.libbpf_get_error(link)
+    if rc < 0
+      target = yield
+      close
+      Melocore.check("attach #{target}", rc)
+    end
+    @links << MelocoreLink.new(link)
+  end
+
+  private :attach_programs, :keep_link
 
   def close
     @close_mutex.synchronize do
@@ -190,7 +225,7 @@ module MelocoreHashAccess
     value = IO::Buffer.new(value_size)
     map = @session.loaded_map(@name)
     rc = Melocore.bpf_map__lookup_elem(map, key, 4, value, value_size, 0)
-    return nil if rc == -Melocore::ENOENT
+    return nil if rc == -Melocore::BPF_ENOENT
     Melocore.check("lookup #{@name}", rc)
     decode(value)
   end
@@ -200,7 +235,7 @@ module MelocoreHashAccess
     value = IO::Buffer.new(value_size)
     map = @session.loaded_map(@name)
     rc = Melocore.bpf_map__lookup_and_delete_elem(map, key, 4, value, value_size, 0)
-    return nil if rc == -Melocore::ENOENT
+    return nil if rc == -Melocore::BPF_ENOENT
     Melocore.check("delete #{@name}", rc)
     decode(value)
   end
@@ -218,7 +253,7 @@ module MelocoreHashAccess
            else
              Melocore.bpf_map__get_next_key(map, current, following, 4)
            end
-      break if rc == -Melocore::ENOENT
+      break if rc == -Melocore::BPF_ENOENT
       Melocore.check("iterate #{@name}", rc)
       index = following.get_value(:u32, 0)
       unless seen.key?(index)

@@ -98,7 +98,7 @@ end
 
 `run` のキーワード省略時は BPF 側の初期値を使います。`open` はロード前にブロックを呼びます。設定はロード前、map の読み書きはロード後に行います。順序違反と close 後のアクセスは `Melocore::StateError` になります。`close` は複数回呼べます。
 
-試作の対象は libbpf が `bpf_program__attach` でアタッチできるプログラム、TCX ingress / egress プログラム、u32 の .rodata フィールド、キーが u32 で値が u64 または構造体の ARRAY・HASH map、RINGBUF map です。Ruby アクセサには小文字の snake_case 名を使います。生成器は対象外の通常 map や .rodata 型をエラーとして報告します。
+試作の対象は libbpf が `bpf_program__attach` でアタッチできるプログラム、HID-BPF の `struct_ops`、TCX ingress / egress プログラム、u32 の .rodata フィールド、キーが u32 で値が u64 または構造体の ARRAY・HASH map、RINGBUF map です。Ruby アクセサには小文字の snake_case 名を使います。生成器は対象外の通常 map や .rodata 型をエラーとして報告します。
 
 ## UID 別に exec を数える
 
@@ -232,6 +232,26 @@ sudo examples/lsm_file_open/build/bin/lsm_file_open
 ```
 
 どちらの例も `run(target_tgid: Process.pid)` で対象を呼び出し元のプロセスに絞ります。libbpf がセクション名からアタッチ先を決めます。`open` 内で `bpf.rodata.target_tgid` を設定し、`load!`、`attach!` の順に呼ぶこともできます。TGID を省略するか 0 にすると、どちらの例も操作を拒否しません。
+
+## HID-BPF で仮想ジョイスティックの入力を観測する
+
+[hid_trace の例](examples/hid_trace) は [yuuhi v0.1.0](https://github.com/udzura/yuuhi/tree/v0.1.0) で仮想ジョイスティックを作り、3 組の座標を送って BPF の ring buffer から届く値と照合します。[HID コールバック](examples/hid_trace/src/hid_trace.bpf.c) は X、Y の符号付き 2 バイトをコピーし、0 を返して元の入力処理を続けます。
+
+```sh
+(cd examples/hid_trace && make generate && spin build)
+sudo examples/hid_trace/build/bin/hid_trace
+```
+
+```text
+Tracing Yuuhi joystick hid_id=16
+sent=[3, -2] traced=[3, -2]
+sent=[50, -30] traced=[50, -30]
+sent=[0, 0] traced=[0, 0]
+```
+
+デバイス ID は実行ごとに変わります。実行には UHID（`/dev/uhid`）、カーネル BTF に `struct hid_bpf_ops` を持つ HID-BPF 対応カーネル、libbpf 1.5 以降が必要です。初回ビルド時に Spin が GitHub から yuuhi を取得します。
+
+`HidTrace.run(hid_id: stick.hid_id)` はロード前にデバイス ID を設定し、`bpf_map__attach_struct_ops` で `.struct_ops.link` マップをアタッチします。`open` 内で `load!(hid_id: id)`、`attach!` の順に呼ぶこともできます。オブジェクト内の HID 用の全マップが同じデバイスを対象にします。内側のブロックを抜けると BPF リンクが閉じ、続いて yuuhi がジョイスティックを破棄します。`.rodata` に `hid_id` がある場合、`run` でのデバイス指定には `attach_hid_id:` を使います。
 
 ## TCX でインタフェースを観測する
 

@@ -1,0 +1,3 @@
+[dependencies]
+melocore = { path = "../.." }
+yuuhi = { git = "https://github.com/udzura/yuuhi.git", ref = "v0.1.0" }

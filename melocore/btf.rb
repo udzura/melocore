@@ -3,6 +3,7 @@ require_relative "structs"
 
 # libbpf resolves ELF relocations in DATASEC offsets when opening the object.
 module Btf
+  STRUCT_OPS = 26
   RINGBUF = 27
 
   class MapDefinition
@@ -59,7 +60,29 @@ module Btf
     false
   end
 
-  def self.maps_for(obj, btf, skip_maps, ring_buffers)
+  def self.hid_ops?(btf, map_name)
+    # Older libbpf versions leave the struct_ops map's value type ID unset.
+    # The ELF variable has the same name as its map on all versions.
+    var = Btf.btf__find_by_name_kind(btf, map_name, 14)
+    return false if var <= 0
+    id = Btf.btf__resolve_type(btf, var)
+    return false if id <= 0
+    ptr = Btf.btf__type_by_id(btf, id)
+    return false unless kind(ptr) == 4 && Btf.btf__name_by_offset(btf, Btf.name_offset(ptr)) == "hid_bpf_ops"
+
+    # The runtime writes only the leading int, leaving callback relocations intact.
+    raise "empty hid_bpf_ops" if (Btf.type_info(ptr) & 0xffff).zero?
+    data = IO::Buffer.new(24)
+    Btf.memcpy(data, ptr, 24)
+    name = Btf.btf__name_by_offset(btf, data.get_value(:u32, 12))
+    member = integer_member(btf, data.get_value(:u32, 16), 0, "hid_bpf_ops.hid_id")
+    unless name == "hid_id" && data.get_value(:u32, 20).zero? && !member.array && member.signed && member.width == 4
+      raise "expected hid_bpf_ops to start with int hid_id"
+    end
+    true
+  end
+
+  def self.maps_for(obj, btf, skip_maps, ring_buffers, hid_maps)
     maps = {}
     layouts = {}
     missing = skip_maps.dup
@@ -78,6 +101,10 @@ module Btf
         end
         layout = nil
         case type
+        when STRUCT_OPS
+          raise "#{name}: unsupported struct_ops type" unless hid_ops?(btf, name)
+          hid_maps << name
+          next
         when RINGBUF
           ruby_class = "MelocoreRingBuffer"
           if ring_buffers.key?(name)

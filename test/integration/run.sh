@@ -21,6 +21,15 @@ for example in fmod_ret lsm_file_open; do
     sudo timeout 30 "examples/$example/build/bin/$example"
 done
 
+# HID-BPF needs a writable struct_ops initial value and a virtual HID device.
+if [[ -c /dev/uhid ]] && pkg-config --atleast-version=1.5 libbpf &&
+    grep -aqw hid_bpf_ops /sys/kernel/btf/vmlinux; then
+    (cd examples/hid_trace && make generate && spin build)
+    sudo timeout 30 examples/hid_trace/build/bin/hid_trace
+else
+    echo "Skipping hid_trace: requires UHID, HID-BPF and libbpf 1.5+"
+fi
+
 # Build and run the standalone probe and ring buffer fixtures.
 multiarch=${MULTIARCH-$("${CC:-cc}" -print-multiarch)}
 includes=()

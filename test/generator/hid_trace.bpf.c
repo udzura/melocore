@@ -1,0 +1,1 @@
+../../examples/hid_trace/src/hid_trace.bpf.c
