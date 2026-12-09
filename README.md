@@ -100,7 +100,7 @@ end
 
 Omitting a keyword argument to `run` preserves the initial value from the BPF program. `open` yields before loading, so you can set configuration fields before `load!` and access maps after it. Operations performed out of order and access after `close` raise `Melocore::StateError`. You can call `close` more than once.
 
-The prototype supports programs that libbpf can attach with `bpf_program__attach`, TCX ingress and egress programs, `u32` fields in `.rodata`, array and hash maps with `u32` keys and `u64` or struct values, and ring buffer maps. Use lowercase snake_case names for Ruby accessors. The generator reports unsupported user-defined maps and `.rodata` types as errors.
+The prototype supports programs that libbpf can attach with `bpf_program__attach`, HID-BPF `struct_ops`, TCX ingress and egress programs, `u32` fields in `.rodata`, array and hash maps with `u32` keys and `u64` or struct values, and ring buffer maps. Use lowercase snake_case names for Ruby accessors. The generator reports unsupported user-defined maps and `.rodata` types as errors.
 
 ## Count execs by UID
 
@@ -234,6 +234,26 @@ sudo examples/lsm_file_open/build/bin/lsm_file_open
 ```
 
 Both examples use `run(target_tgid: Process.pid)` to scope the effect to the calling process. libbpf attaches the programs by section name. You can also set `bpf.rodata.target_tgid` inside `open`, then call `load!` and `attach!`. A zero or omitted TGID leaves both examples inactive.
+
+## Trace a virtual joystick with HID-BPF
+
+The [hid_trace example](examples/hid_trace) creates a virtual joystick with [yuuhi v0.1.0](https://github.com/udzura/yuuhi/tree/v0.1.0). It sends three pairs of coordinates and checks the reports received through a BPF ring buffer. The [HID callback](examples/hid_trace/src/hid_trace.bpf.c) copies the joystick's two signed bytes and returns zero to keep processing the original input.
+
+```sh
+(cd examples/hid_trace && make generate && spin build)
+sudo examples/hid_trace/build/bin/hid_trace
+```
+
+```text
+Tracing Yuuhi joystick hid_id=16
+sent=[3, -2] traced=[3, -2]
+sent=[50, -30] traced=[50, -30]
+sent=[0, 0] traced=[0, 0]
+```
+
+The device ID varies. Run on Linux with UHID (`/dev/uhid`), HID-BPF `struct hid_bpf_ops` in kernel BTF, and libbpf 1.5+. Spin fetches yuuhi from GitHub on the first build.
+
+`HidTrace.run(hid_id: stick.hid_id)` sets the device ID before loading and attaches the `.struct_ops.link` map with `bpf_map__attach_struct_ops`. For explicit control, call `load!(hid_id: id)` followed by `attach!` inside `open`. All HID ops maps in the object target that device. The BPF link closes when the inner block exits, then yuuhi destroys the joystick. If a `.rodata` field is named `hid_id`, use `attach_hid_id:` for the device in `run`.
 
 ## Observe an interface with TCX
 
