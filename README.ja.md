@@ -213,6 +213,26 @@ sudo ./build/bin/read_bytes "$$"
 
 この例では呼び出し元のシェルを5秒間観測します。読み込み中のプロセスの PID を渡すと、そのプロセスの集計が得られます。Ruby 側の呼び出しは `ReadBytes.run(target_tgid: pid)` です。実行先には対象関数の BTF と、その関数への BPF trampoline アタッチをサポートするカーネルが必要です。C 側のプローブ引数は対象関数のシグネチャに合わせ、終了プローブでは最後の引数で戻り値を受け取ります。
 
+### fmod_ret で戻り値を変更する
+
+[fmod_ret の例](examples/fmod_ret) は `SEC("fmod_ret/security_task_getpgid")` にアタッチします。BPF プログラムが 0 を返すと元の関数が実行されます。`-EPERM` を返すと元の関数の実行が省略され、サンプル自身の `Process.getpgid(Process.pid)` が `Errno::EPERM` を送出します。ブロックを抜けた後に元のプロセスグループ ID を取得できることも確認します。対象関数の BTF があり、その関数の戻り値の変更をカーネルが許可している必要があります。
+
+```sh
+(cd examples/fmod_ret && make generate && spin build)
+sudo examples/fmod_ret/build/bin/fmod_ret
+```
+
+## BPF LSM でファイルのオープンを制御する
+
+[lsm_file_open の例](examples/lsm_file_open) は `SEC("lsm/file_open")` で CO-RE を使って `file->f_flags` を読みます。先行する BPF LSM プログラムの拒否を引き継ぎ、サンプル自身が書き込み専用または読み書き両用でファイルを開くと `-EACCES` を返します。`/dev/null` を使い、読み取り専用なら開けることと、解除後に書き込み用でも開けることを確認します。`CONFIG_BPF_LSM=y` が必要です。`/sys/kernel/security/lsm` に `bpf` が含まれることを確認してください。
+
+```sh
+(cd examples/lsm_file_open && make generate && spin build)
+sudo examples/lsm_file_open/build/bin/lsm_file_open
+```
+
+どちらの例も `run(target_tgid: Process.pid)` で対象を呼び出し元のプロセスに絞ります。libbpf がセクション名からアタッチ先を決めます。`open` 内で `bpf.rodata.target_tgid` を設定し、`load!`、`attach!` の順に呼ぶこともできます。TGID を省略するか 0 にすると、どちらの例も操作を拒否しません。
+
 ## TCX でインタフェースを観測する
 
 方向は C 側の `SEC("tcx/ingress")` または `SEC("tcx/egress")` で指定します。Ruby 側では `run(interface: "lo")`、または `open` 内で `load!` の後に `attach!(interface: "lo")` を呼びます。インタフェース名は実行中のネットワーク名前空間で解決されます。同じオブジェクトの TCX プログラムはすべてそのインタフェースに付き、セッションを閉じると各 BPF link が解放されます。
@@ -240,5 +260,7 @@ map や section のケースを追加するには、`test/generator/<name>.bpf.c
 ## 実機テスト
 
 リポジトリ直下で `test/integration/run.sh` を実行します。一般ユーザーでビルドし、BPF を使用するテスト実行ファイルだけ sudo で起動します。exec カウンタのライフサイクル、HASH の操作と UID 別の集計を検証し、さらにテストプロセスからの3回の read を `vfs_read` の入口・復帰でそれぞれ観測します。 fentry / fexit のテストでは、短い read・EOF・失敗を発生させて要求バイト数・実際に読めたバイト数・エラー回数を検証します。
+
+fmod_ret と BPF LSM のサンプルでは、アタッチ中と解除後のシステムコールの結果を検証します。BPF LSM が無効な環境では LSM サンプルの実行をスキップします。
 
 TCX の実機テストでは Python 3、`ip`、`ping`、`unshare --net` を使い、独立したネットワーク名前空間のループバックで IPv4・IPv6 の通信を発生させます。

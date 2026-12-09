@@ -11,6 +11,16 @@ for example_test in exec_count/test/lifecycle exec_by_uid/test/hash_map read_byt
     sudo "$work/check_example"
 done
 
+# Both examples check the syscall results while attached and after detach.
+for example in fmod_ret lsm_file_open; do
+    (cd "examples/$example" && make generate && spin build)
+    if [[ $example == lsm_file_open ]] && ! sudo grep -qw bpf /sys/kernel/security/lsm; then
+        echo "Skipping lsm_file_open: BPF LSM is not active"
+        continue
+    fi
+    sudo timeout 30 "examples/$example/build/bin/$example"
+done
+
 # Build and run the standalone probe and ring buffer fixtures.
 multiarch=${MULTIARCH-$("${CC:-cc}" -print-multiarch)}
 includes=()
