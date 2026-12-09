@@ -215,6 +215,26 @@ sudo ./build/bin/read_bytes "$$"
 
 This observes the invoking shell for five seconds. Pass the PID of a process actively reading data for a more useful sample. The Ruby application uses `ReadBytes.run(target_tgid: pid)`. The target kernel must expose BTF for the function and support attaching BPF trampolines to it. The typed C probe parameters must match the target signature, with the return value in the final parameter of the exit probe.
 
+### Override a return value with fmod_ret
+
+The [fmod_ret example](examples/fmod_ret) attaches to `SEC("fmod_ret/security_task_getpgid")`. Returning zero lets the kernel function run. Returning `-EPERM` skips the function and makes the sample's `Process.getpgid(Process.pid)` raise `Errno::EPERM`. The example checks that the original process group is visible again when the block ends. The kernel must expose BTF for the target and allow return modification on it.
+
+```sh
+(cd examples/fmod_ret && make generate && spin build)
+sudo examples/fmod_ret/build/bin/fmod_ret
+```
+
+## Control file opens with BPF LSM
+
+The [lsm_file_open example](examples/lsm_file_open) uses `SEC("lsm/file_open")` and CO-RE to read `file->f_flags`. It preserves earlier denials and returns `-EACCES` for write-only or read/write opens by the sample process. It opens `/dev/null` to show that read-only opens succeed and write opens succeed again after detach. Enable `CONFIG_BPF_LSM=y` and check that `/sys/kernel/security/lsm` lists `bpf`.
+
+```sh
+(cd examples/lsm_file_open && make generate && spin build)
+sudo examples/lsm_file_open/build/bin/lsm_file_open
+```
+
+Both examples use `run(target_tgid: Process.pid)` to scope the effect to the calling process. libbpf attaches the programs by section name. You can also set `bpf.rodata.target_tgid` inside `open`, then call `load!` and `attach!`. A zero or omitted TGID leaves both examples inactive.
+
 ## Observe an interface with TCX
 
 Use `SEC("tcx/ingress")` or `SEC("tcx/egress")` to choose the direction in C. Pass the interface name at runtime with `run(interface: "lo")`, or call `load!` followed by `attach!(interface: "lo")` inside `open`. The name resolves in the current network namespace. All TCX programs in the object attach to that interface. Closing the session releases its BPF links.
@@ -242,5 +262,7 @@ To cover another map or section, add `test/generator/<name>.bpf.c` and a matchin
 ## Run the Linux integration tests
 
 Run `test/integration/run.sh` from the repository root. It builds as the current user and invokes the test executables with sudo for BPF access. It checks the exec counter's lifecycle, hash operations and UID aggregation, then issues three reads from the test process and checks that both probes on `vfs_read` observed all three. The trampoline test checks requested bytes, returned bytes, and error counts for a short read, EOF, and a failed read.
+
+The fmod_ret and BPF LSM examples check syscall results during attachment and after cleanup. The suite skips running the LSM example when BPF LSM is inactive.
 
 The TCX integration tests use Python 3, `ip`, `ping` and `unshare --net` to generate IPv4 and IPv6 traffic on an isolated loopback interface.
