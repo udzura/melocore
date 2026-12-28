@@ -32,6 +32,35 @@ sudo ./build/bin/exec_count all 10
 
 どちらのモードも `sched_process_exec` にアタッチします。`true` は親 TGID を Ruby プロセスの PID に絞り、`all` はすべての親 TGID を対象にします。
 
+## Fluxpinel で外部の Ruby ルールを実行する
+
+[exec_count_flux](examples/exec_count_flux) は上のカウンタと C ソース、生成スケルトンを共有します。[Fluxpinel](https://github.com/matz/spinel/tree/master/fluxpinel) でスケルトンと依存する Melocore をネイティブコードにコンパイルし、インタプリタで起動用の Ruby と、実行ごとに読み込む [rules.rb](examples/exec_count_flux/rules.rb) を評価します。
+
+Ruby と libffi の開発ファイルを用意し、Spinel の Git チェックアウトからビルドします。`SPINEL_DIR` はその絶対パスです。検証したコミットは `c5d85a58333fb124f2959b125a7b4133798e12b3` です。
+
+```sh
+make -C "$SPINEL_DIR" deps
+make -C "$SPINEL_DIR" fluxpinel
+export PATH="$SPINEL_DIR/bin:$PATH:$SPINEL_DIR/fluxpinel/build"
+cd examples/exec_count_flux
+make generate
+xpin check
+xpin build --executables
+sudo ./build/xpin/bin/exec_count_flux rules.rb
+```
+
+**信頼できるルールだけを実行してください。** プロセスと同じ権限で任意の Ruby コードが動きます。次の例では `execs=1` と表示します。集計や表示を変えるときは、ルールを編集して同じバイナリを再実行します。
+
+```ruby
+parent_tgid Process.pid
+report do |counts|
+  system("/usr/bin/true")
+  puts "execs=#{counts[0]}"
+end
+```
+
+[spin.toml](examples/exec_count_flux/spin.toml) の `[fluxpinel]` で `native_root` に生成済みの Ruby ファイルを指定します。インタプリタ単体では libbpf に `IO::Buffer` を渡せないため、`on_stale = "build"` で `xpin run` がネイティブコードのビルドを待つようにします。起動用の Ruby を変更したときやスケルトンを再生成したときは再ビルドしてください。配布先には実行ファイルと外部ルール、libbpf や libffi などの共有ライブラリが必要です。
+
 ## 生成と再生成
 
 生成器は Spinel でコンパイルし、FFI から libbpf を直接呼びます。`spin build` で作成した `build/bin/melocore` を、互換性のあるアーキテクチャ、libc、libbpf 1.x を持つ Linux 環境に配布できます。生成処理はこの実行ファイル内で完結します。生成したアプリのビルドには Spinel を使います。
