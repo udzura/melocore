@@ -38,8 +38,22 @@ trap 'rm -rf "$work"' EXIT
     build/xpin/fluxpinel open.rb
 )
 
+cli="$PWD/build/bin/melocore"
+"$cli" init --fluxpinel "$work/starter"
+(
+    cd "$work/starter"
+    make generate MELOCORE="$cli"
+    xpin check
+    xpin build --executables
+    echo 'raise "external rule"' > other.rb
+    if build/xpin/bin/starter other.rb 2>error; then exit 1; fi
+    grep -F 'other.rb:1' error
+    grep -F 'external rule' error
+)
+
 if [[ ${1:-} == --integration ]]; then
     sudo timeout 30 "$work/exec_count_flux" examples/exec_count_flux/rules.rb | grep -Fx 'execs=1'
     sudo timeout 30 examples/exec_count_flux/build/xpin/fluxpinel examples/exec_count/test/lifecycle.rb
     sudo timeout 30 test/fluxpinel/build/xpin/fluxpinel test/fluxpinel/records.rb
+    sudo timeout 30 "$work/starter/build/xpin/bin/starter" "$work/starter/rules.rb" | grep -Ex '[0-9]+'
 fi

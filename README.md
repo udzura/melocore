@@ -93,6 +93,22 @@ The generator writes the embedded bytes first, then replaces the skeleton with o
 
 After editing the example's BPF source, run `make generate` and then `spin build` in the example directory, just as for the first build.
 
+### Start a Fluxpinel project
+
+With the CLI and `xpin` on your path, create a project with a separate rules file.
+
+```sh
+melocore init --fluxpinel spike/counter
+cd spike/counter
+make generate
+xpin build --executables
+sudo ./build/xpin/bin/counter rules.rb
+```
+
+The generated `rules.rb` uses `report do |bpf|` to receive the attached session. It counts all execs for one second. You can pass any trusted rules file on the command line. When your BPF program has configuration fields, use `configure` to pass keywords to the generated `run` method, for example `configure target_tgid: Process.pid` for a `target_tgid` field. The starter has no such field.
+
+Use the flag when creating the project. Repeating `init` preserves existing files, including the manifest, launcher and rules. To adapt an existing project, update its manifest and launcher explicitly.
+
 ## Keep maps private to BPF
 
 `melocore init` creates a `melocore.toml` with a commented-out table for your project. Uncomment the table and `skip_maps` to list maps used only by BPF, such as a hash with struct values. You can also create this optional file by hand.

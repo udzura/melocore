@@ -91,6 +91,22 @@ spin build
 
 同梱の BPF ソースを編集したら、例のディレクトリで `make generate`、続いて `spin build` を実行します。BPF 対応 Clang と Linux/libbpf ヘッダが必要です。初回もこの手順で BPF ソースから ELF を生成します。
 
+### Fluxpinel 用のプロジェクトを作る
+
+CLI と `xpin` にパスを通し、外部ルール付きのプロジェクトを作成します。
+
+```sh
+melocore init --fluxpinel spike/counter
+cd spike/counter
+make generate
+xpin build --executables
+sudo ./build/xpin/bin/counter rules.rb
+```
+
+生成された `rules.rb` では `report do |bpf|` でアタッチ済みのセッションを受け取り、1秒間のシステム全体の exec を数えます。引数には別の信頼できるルールファイルも指定できます。BPF 側に設定フィールドを追加したら、`configure` で生成された `run` にキーワードを渡せます。例えば `target_tgid` を追加した場合は `configure target_tgid: Process.pid` と書けます。
+
+このオプションは新規作成時に指定します。`init` を再実行しても、既存の設定、起動ファイル、ルールは保持されます。既存プロジェクトに導入する場合は設定と起動ファイルを直接編集してください。
+
 ## BPF 側だけで使う map を指定する
 
 `melocore init` はプロジェクト名に合わせた設定例をコメントアウトして `melocore.toml` に書き出します。構造体を値に持つ HASH など、BPF 側だけで使う map があれば、テーブルと `skip_maps` のコメントを外して map 名を列挙します。設定ファイルは任意で、手動でも作成できます。

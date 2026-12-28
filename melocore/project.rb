@@ -19,27 +19,74 @@ rescue Errno::EEXIST
   # Existing project files belong to the user after initialization.
 end
 
-def init_project(out)
+def fluxpinel_launcher(name, klass)
+  <<~APP
+    require_relative "../generated/#{name}"
+
+    class #{klass}Rules
+      def initialize
+        @options = {}
+      end
+
+      def configure(**options)
+        @options.merge!(options)
+      end
+
+      def report(&block)
+        @report = block
+      end
+
+      def run
+        raise ArgumentError, "report block required" unless @report
+        #{klass}.run(**@options, &@report)
+      end
+    end
+
+    abort "Usage: #{name} RULES.rb" unless ARGV.size == 1
+    path = File.expand_path(ARGV[0])
+    rules = #{klass}Rules.new
+    # Rules are trusted Ruby code and run with this process's privileges.
+    rules.instance_eval(File.read(path), path, 1)
+    rules.run
+  APP
+end
+
+def init_project(out, fluxpinel: false)
   target = File.expand_path(out)
   name = File.basename(target)
   klass = program_class(name)
   FileUtils.mkdir_p(File.join(target, "bin"))
   FileUtils.mkdir_p(File.join(target, "src"))
-  create_once(File.join(target, "spin.toml"), "[dependencies]\nmelocore = #{runtime_dependency(target)}\n")
+  manifest = "[dependencies]\nmelocore = #{runtime_dependency(target)}\n"
+  if fluxpinel
+    manifest << "\n[fluxpinel]\nnative_root = \"generated/#{name}.rb\"\non_stale = \"build\"\n"
+  end
+  create_once(File.join(target, "spin.toml"), manifest)
   create_once(File.join(target, "melocore.toml"), <<~TOML)
     # Uncomment both lines and list the maps used only by BPF.
     # [objects.#{name}]
     # skip_maps = []
   TOML
   create_once(File.join(target, ".gitignore"), "build/\n*.bpf.o\ngenerated/embedded/\n")
-  create_once(File.join(target, "bin", "#{name}.rb"), <<~APP)
-    require_relative "../generated/#{name}"
+  launcher = File.join(target, "bin", "#{name}.rb")
+  if fluxpinel
+    create_once(launcher, fluxpinel_launcher(name, klass))
+    create_once(File.join(target, "rules.rb"), <<~RULES)
+      report do |bpf|
+        sleep 1
+        puts bpf.maps.exec_count[0]
+      end
+    RULES
+  else
+    create_once(launcher, <<~APP)
+      require_relative "../generated/#{name}"
 
-    #{klass}.run do |bpf|
-      sleep 1
-      puts bpf.maps.exec_count[0]
-    end
-  APP
+      #{klass}.run do |bpf|
+        sleep 1
+        puts bpf.maps.exec_count[0]
+      end
+    APP
+  end
   create_once(File.join(target, "src", "#{name}.bpf.c"), <<~C)
     #include <linux/bpf.h>
     #include <bpf/bpf_helpers.h>
