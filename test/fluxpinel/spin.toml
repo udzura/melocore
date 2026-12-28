@@ -1,0 +1,6 @@
+[dependencies]
+melocore = { path = "../.." }
+
+[fluxpinel]
+native_root = "build/generated/records.rb"
+on_stale = "build"

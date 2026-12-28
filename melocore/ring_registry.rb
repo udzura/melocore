@@ -75,7 +75,11 @@ class MelocoreRingRegistry
 
   def consume
     snapshot = @mutex.synchronize { subscriptions }
-    snapshot.sum { |subscription| subscription.consume }
+    # Spinel can infer void for a trailing sum when only the interpreter
+    # calls consume. Keep the count visible at the native boundary.
+    total = 0
+    snapshot.each { |subscription| total += subscription.consume }
+    total
   end
 
   private

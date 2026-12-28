@@ -61,6 +61,8 @@ end
 
 [spin.toml](examples/exec_count_flux/spin.toml) の `[fluxpinel]` で `native_root` に生成済みの Ruby ファイルを指定します。インタプリタ単体では libbpf に `IO::Buffer` を渡せないため、`on_stale = "build"` で `xpin run` がネイティブコードのビルドを待つようにします。起動用の Ruby を変更したときやスケルトンを再生成したときは再ビルドしてください。配布先には実行ファイルと外部ルール、libbpf や libffi などの共有ライブラリが必要です。
 
+リポジトリ直下の `test/fluxpinel/run.sh` は配布用バイナリ、ロード前の設定、例外時の解放を一般ユーザーで検証します。カーネル BTF のある環境で `--integration` を付けると、カウンタ、ライフサイクル、ring buffer の実機テストを sudo で追加実行します。
+
 ## 生成と再生成
 
 生成器は Spinel でコンパイルし、FFI から libbpf を直接呼びます。`spin build` で作成した `build/bin/melocore` を、互換性のあるアーキテクチャ、libc、libbpf 1.x を持つ Linux 環境に配布できます。生成処理はこの実行ファイル内で完結します。生成したアプリのビルドには Spinel を使います。
