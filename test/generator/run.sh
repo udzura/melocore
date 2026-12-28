@@ -16,6 +16,32 @@ mkdir -p "$work/dist/bin"
 cp "$cli" "$work/dist/bin/melocore"
 "$work/dist/bin/melocore" init "$work/standalone"
 grep -Fxq 'melocore = { git = "https://github.com/udzura/melocore.git", ref = "v0.3.0" }' "$work/standalone/spin.toml"
+test ! -e "$work/standalone/rules.rb"
+if grep -Fq '[fluxpinel]' "$work/standalone/spin.toml"; then exit 1; fi
+
+# The interpreter is opt-in. The manifest, launcher and rules belong to the user.
+expect_init_error() {
+    if (cd "$work" && "$cli" init "$@" 2>error); then exit 1; fi
+    grep -Fq 'usage: melocore init' "$work/error"
+}
+expect_init_error --fluxpinel
+expect_init_error --fluxpinel --fluxpinel
+expect_init_error --unknown starter
+expect_init_error starter extra
+"$cli" init --fluxpinel "$work/flux_app"
+(
+    cd "$work/flux_app"
+    grep -Fxq '[fluxpinel]' spin.toml
+    grep -Fxq 'native_root = "generated/flux_app.rb"' spin.toml
+    grep -Fxq 'on_stale = "build"' spin.toml
+    for file in spin.toml bin/flux_app.rb rules.rb; do
+        printf '\n# Local edits\n' >> "$file"
+    done
+    sha256sum spin.toml bin/flux_app.rb rules.rb > "$work/flux.sha256"
+    "$cli" init . --fluxpinel
+    make generate MELOCORE="$cli"
+    sha256sum -c "$work/flux.sha256"
+)
 
 # Initialize once, then regenerate after a user edit to the BPF source.
 project="$work/starter"

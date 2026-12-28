@@ -2,12 +2,16 @@
 require_relative "../melocore/project"
 require_relative "../melocore/generate"
 
-usage = "usage: melocore init DIR\n       melocore gen NAME.bpf.o [--out DIR] [--config PATH] [--skip-map NAME]..."
+usage = "usage: melocore init [--fluxpinel] DIR\n       melocore gen NAME.bpf.o [--out DIR] [--config PATH] [--skip-map NAME]..."
 begin
   case ARGV[0]
   when "init"
-    abort usage unless ARGV.size == 2
-    init_project(ARGV[1])
+    args = ARGV.drop(1)
+    fluxpinel = args.include?("--fluxpinel")
+    abort usage unless args.size == (fluxpinel ? 2 : 1)
+    target = args[0] == "--fluxpinel" ? args[1] : args[0]
+    abort usage if target.empty? || target.start_with?("--")
+    init_project(target, fluxpinel: fluxpinel)
   when "gen"
     args = ARGV.drop(1)
     source = nil
