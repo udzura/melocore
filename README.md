@@ -109,6 +109,27 @@ The generated `rules.rb` uses `report do |bpf|` to receive the attached session.
 
 Use the flag when creating the project. Repeating `init` preserves existing files, including the manifest, launcher and rules. To adapt an existing project, update its manifest and launcher explicitly.
 
+### Handle typed events in a rules file
+
+For a ring buffer declared in `[objects.NAME.ring_buffers]`, pass its generated Ruby accessor to `on_event`. The block receives a decoded record. The last block registered for each map wins.
+
+```ruby
+configure interface: "lo"
+on_event :events do |event|
+  puts event.captured if event.version == 4
+end
+```
+
+The launcher polls until interrupted. If you define `report`, the launcher registers the handlers first and runs your block once. Call `bpf.maps.ring_buffer_poll(100)` or `bpf.maps.ring_buffer_consume` in that block to control delivery, as in [the records test](test/fluxpinel/records.rb). For the corrected consume count under Fluxpinel, use a checkout build of the CLI. A standalone CLI still pins the runtime to v0.3.0.
+
+Try [the DNS rules](examples/dns_queries/flux_rules.rb) on a TCX-capable kernel. The example prints IPv4 DNS queries on loopback. Set `INTERFACE` to monitor another interface. Edit the rules and restart the same binary to change the filter.
+
+```sh
+cd examples/dns_queries
+make fluxpinel
+sudo ./build/dns_queries/build/xpin/bin/dns_queries flux_rules.rb
+```
+
 ## Keep maps private to BPF
 
 `melocore init` creates a `melocore.toml` with a commented-out table for your project. Uncomment the table and `skip_maps` to list maps used only by BPF, such as a hash with struct values. You can also create this optional file by hand.

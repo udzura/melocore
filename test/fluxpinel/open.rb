@@ -1,5 +1,4 @@
-require_relative "build/generated/records"
-
+# Run with the project interpreter, which already has the native skeleton.
 session = nil
 begin
   Records.open do |bpf|
