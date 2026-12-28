@@ -63,6 +63,8 @@ end
 
 The `[fluxpinel]` section of [spin.toml](examples/exec_count_flux/spin.toml) sets `native_root` to the generated Ruby file. Keep `on_stale = "build"` so `xpin run` waits for native code. The interpreter alone cannot pass `IO::Buffer` to libbpf. Rebuild the executable after changing the launcher or regenerating the skeleton. Deployment needs the binary, the external rules and shared libraries including libbpf and libffi.
 
+From the repository root, `test/fluxpinel/run.sh` checks the packaged launcher, configuration before load and cleanup on exceptions without BPF privileges. Add `--integration` to run the counter, lifecycle and ring buffer checks under sudo on a kernel with BTF.
+
 ## Generate and regenerate a skeleton
 
 The generator is a Spinel executable that reads ELF and BTF data through libbpf. Build it once with `spin build` and distribute `build/bin/melocore` to Linux systems with a compatible architecture, libc, and libbpf 1.x. Generation runs entirely inside the executable. Building the generated application requires Spinel.

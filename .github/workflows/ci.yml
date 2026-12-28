@@ -15,6 +15,42 @@ env:
   CLANG: /usr/bin/clang
 
 jobs:
+  fluxpinel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: melocore
+          persist-credentials: false
+
+      # Spinel release archives exclude the interpreter and its build kit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: matz/spinel
+          ref: c5d85a58333fb124f2959b125a7b4133798e12b3
+          path: spinel
+          persist-credentials: false
+
+      - name: Build Spinel and Fluxpinel
+        working-directory: spinel
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang curl libbpf-dev libelf-dev libffi-dev libssl-dev \
+            libzstd-dev patch pkg-config ruby zlib1g-dev
+          make deps
+          make -j2 fluxpinel
+          # Expose xpin without shadowing the system ruby.
+          ln -s ../fluxpinel/build/xpin bin/xpin
+          echo "$PWD/bin" >> "$GITHUB_PATH"
+
+      - name: Exercise native skeletons from interpreted Ruby
+        working-directory: melocore
+        run: |
+          xpin doctor
+          test/fluxpinel/run.sh --integration
+
   test:
     name: ${{ matrix.suite }}
     runs-on: ubuntu-24.04
