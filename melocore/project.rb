@@ -26,6 +26,7 @@ def fluxpinel_launcher(name, klass)
     class #{klass}Rules
       def initialize
         @options = {}
+        @handlers = {}
       end
 
       def configure(**options)
@@ -36,9 +37,28 @@ def fluxpinel_launcher(name, klass)
         @report = block
       end
 
+      def on_event(map, &handler)
+        raise ArgumentError, "on_event requires a block" unless handler
+        @handlers[map.to_sym] = handler
+      end
+
       def run
-        raise ArgumentError, "report block required" unless @report
-        #{klass}.run(**@options, &@report)
+        raise ArgumentError, "expected report or on_event" if !@report && @handlers.empty?
+        #{klass}.run(**@options) do |bpf|
+          maps = bpf.maps
+          @handlers.each do |name, handler|
+            reader = maps.public_send(name)
+            unless reader.respond_to?(:typed)
+              raise ArgumentError, "\#{name} requires a typed ring buffer"
+            end
+            reader.typed.open_ring_buffer(&handler)
+          end
+          if @report
+            @report.call(bpf)
+          else
+            loop { maps.ring_buffer_poll(100) }
+          end
+        end
       end
     end
 

@@ -107,6 +107,27 @@ sudo ./build/xpin/bin/counter rules.rb
 
 このオプションは新規作成時に指定します。`init` を再実行しても、既存の設定、起動ファイル、ルールは保持されます。既存プロジェクトに導入する場合は設定と起動ファイルを直接編集してください。
 
+### ルールファイルで型付きイベントを受け取る
+
+`[objects.NAME.ring_buffers]` に登録した ring buffer の Ruby 側のアクセサ名を `on_event` に渡すと、ブロックでデコード済みのレコードを受け取れます。同じ map に複数回指定した場合は最後のブロックが有効です。
+
+```ruby
+configure interface: "lo"
+on_event :events do |event|
+  puts event.captured if event.version == 4
+end
+```
+
+通常は中断するまでポーリングします。`report` も指定すると、ハンドラを登録した後に `report` のブロックを一度実行します。[レコードのテスト](test/fluxpinel/records.rb) のように、その中で `bpf.maps.ring_buffer_poll(100)` や `bpf.maps.ring_buffer_consume` を呼んでイベントの取得を制御できます。Fluxpinel で `consume` の件数を正しく取得するには、チェックアウト内でビルドした CLI を使ってください。単体配布の CLI はランタイムを v0.3.0 に固定しています。
+
+TCX 対応カーネルでは [DNS のルール](examples/dns_queries/flux_rules.rb) を試せます。標準ではループバックの IPv4 DNS クエリを表示します。別のインターフェースを監視するには `INTERFACE` を指定します。フィルタを変えるにはルールを編集して同じバイナリを再起動します。
+
+```sh
+cd examples/dns_queries
+make fluxpinel
+sudo ./build/dns_queries/build/xpin/bin/dns_queries flux_rules.rb
+```
+
 ## BPF 側だけで使う map を指定する
 
 `melocore init` はプロジェクト名に合わせた設定例をコメントアウトして `melocore.toml` に書き出します。構造体を値に持つ HASH など、BPF 側だけで使う map があれば、テーブルと `skip_maps` のコメントを外して map 名を列挙します。設定ファイルは任意で、手動でも作成できます。

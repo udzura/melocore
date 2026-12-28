@@ -25,35 +25,30 @@ trap 'rm -rf "$work"' EXIT
     grep -F 'expected u32' error
 )
 
-(
-    cd test/fluxpinel
-    multiarch=${MULTIARCH-$("${CC:-cc}" -print-multiarch)}
-    includes=()
-    if [[ -n $multiarch ]]; then includes+=("-I/usr/include/$multiarch"); fi
-    mkdir -p build
-    "${CLANG:-clang}" -target bpfel -O2 -g "${includes[@]}" -c ../integration/records.bpf.c -o build/records.bpf.o
-    ../../build/bin/melocore gen build/records.bpf.o --config ../integration/melocore.toml --out build
-    xpin check
-    xpin build
-    build/xpin/fluxpinel open.rb
-)
-
 cli="$PWD/build/bin/melocore"
+"$cli" init --fluxpinel "$work/records"
+cp test/integration/records.bpf.c "$work/records/src/"
+cp test/integration/melocore.toml "$work/records/"
 "$cli" init --fluxpinel "$work/starter"
-(
-    cd "$work/starter"
-    make generate MELOCORE="$cli"
-    xpin check
-    xpin build --executables
-    echo 'raise "external rule"' > other.rb
-    if build/xpin/bin/starter other.rb 2>error; then exit 1; fi
-    grep -F 'other.rb:1' error
-    grep -F 'external rule' error
-)
+for project in records starter; do
+    (
+        cd "$work/$project"
+        make generate MELOCORE="$cli"
+        xpin check
+        xpin build --executables
+    )
+done
+
+"$work/records/build/xpin/fluxpinel" test/fluxpinel/open.rb
+echo 'on_event :notices' > "$work/other.rb"
+if "$work/records/build/xpin/bin/records" "$work/other.rb" 2>"$work/error"; then exit 1; fi
+grep -F 'other.rb:1' "$work/error"
+grep -F 'on_event requires a block' "$work/error"
 
 if [[ ${1:-} == --integration ]]; then
     sudo timeout 30 "$work/exec_count_flux" examples/exec_count_flux/rules.rb | grep -Fx 'execs=1'
     sudo timeout 30 examples/exec_count_flux/build/xpin/fluxpinel examples/exec_count/test/lifecycle.rb
-    sudo timeout 30 test/fluxpinel/build/xpin/fluxpinel test/fluxpinel/records.rb
+    sudo timeout 30 "$work/records/build/xpin/bin/records" test/fluxpinel/records.rb
+    sudo timeout 30 "$work/records/build/xpin/bin/records" test/fluxpinel/poll.rb | grep -Fx -- '-3'
     sudo timeout 30 "$work/starter/build/xpin/bin/starter" "$work/starter/rules.rb" | grep -Ex '[0-9]+'
 fi
