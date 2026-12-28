@@ -34,6 +34,35 @@ sudo ./build/bin/exec_count all 10
 
 Both modes attach to the `sched_process_exec` tracepoint. The `true` mode filters by parent TGID, using the Ruby process's PID. The `all` mode includes every parent TGID.
 
+## Run external Ruby rules with Fluxpinel
+
+[exec_count_flux](examples/exec_count_flux) shares the counter's C program and generated skeleton. [Fluxpinel](https://github.com/matz/spinel/tree/master/fluxpinel) compiles that skeleton and its Melocore dependencies to native code. Its interpreter runs the launcher and reads [rules.rb](examples/exec_count_flux/rules.rb) on each invocation.
+
+Build from a Spinel Git checkout with Ruby and the libffi development files installed. The commands below use `SPINEL_DIR` for the absolute path to that checkout. The tested revision is `c5d85a58333fb124f2959b125a7b4133798e12b3`.
+
+```sh
+make -C "$SPINEL_DIR" deps
+make -C "$SPINEL_DIR" fluxpinel
+export PATH="$SPINEL_DIR/bin:$PATH:$SPINEL_DIR/fluxpinel/build"
+cd examples/exec_count_flux
+make generate
+xpin check
+xpin build --executables
+sudo ./build/xpin/bin/exec_count_flux rules.rb
+```
+
+**Only run trusted rules.** The file executes arbitrary Ruby with the privileges of the process. This example prints `execs=1`. Edit the report and run the same binary again.
+
+```ruby
+parent_tgid Process.pid
+report do |counts|
+  system("/usr/bin/true")
+  puts "execs=#{counts[0]}"
+end
+```
+
+The `[fluxpinel]` section of [spin.toml](examples/exec_count_flux/spin.toml) sets `native_root` to the generated Ruby file. Keep `on_stale = "build"` so `xpin run` waits for native code. The interpreter alone cannot pass `IO::Buffer` to libbpf. Rebuild the executable after changing the launcher or regenerating the skeleton. Deployment needs the binary, the external rules and shared libraries including libbpf and libffi.
+
 ## Generate and regenerate a skeleton
 
 The generator is a Spinel executable that reads ELF and BTF data through libbpf. Build it once with `spin build` and distribute `build/bin/melocore` to Linux systems with a compatible architecture, libc, and libbpf 1.x. Generation runs entirely inside the executable. Building the generated application requires Spinel.
