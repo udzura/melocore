@@ -11,11 +11,16 @@ if [[ -n $multiarch ]]; then includes+=("-I/usr/include/$multiarch"); fi
 
 cli="$PWD/build/bin/melocore"
 
-# A standalone CLI pins the runtime tag in the new project's manifest.
+# A standalone CLI pins the matching runtime tag for both project types.
 mkdir -p "$work/dist/bin"
 cp "$cli" "$work/dist/bin/melocore"
+version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' spin.toml)
+test -n "$version"
+runtime="melocore = { git = \"https://github.com/udzura/melocore.git\", ref = \"v$version\" }"
 "$work/dist/bin/melocore" init "$work/standalone"
-grep -Fxq 'melocore = { git = "https://github.com/udzura/melocore.git", ref = "v0.3.0" }' "$work/standalone/spin.toml"
+grep -Fxq "$runtime" "$work/standalone/spin.toml"
+"$work/dist/bin/melocore" init --fluxpinel "$work/standalone_flux"
+grep -Fxq "$runtime" "$work/standalone_flux/spin.toml"
 test ! -e "$work/standalone/rules.rb"
 if grep -Fq '[fluxpinel]' "$work/standalone/spin.toml"; then exit 1; fi
 

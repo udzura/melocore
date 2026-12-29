@@ -80,7 +80,7 @@ spin build
 
 `init` は `spin.toml`、`melocore.toml`、`bin/example.rb`、`src/example.bpf.c`、Makefile、`.gitignore` を用意します。既存のファイルは保持します。BPF の C ソースを編集したら、`make generate` と `spin build` を繰り返します。Makefile は C をコンパイルして `melocore gen build/example.bpf.o` を実行します。コンパイル済みのオブジェクトがあれば `melocore gen path/to/example.bpf.o --out DIR` を直接実行できます。出力先の既定はカレントディレクトリです。`gen` の書き込み先は `generated/` 配下だけなので、既存のビルドシステムにも組み込めます。
 
-チェックアウト内でビルドした CLI は、新規アプリの `spin.toml` に Melocore ランタイムへのローカルパスを設定します。単体で配布した CLI はプロジェクトの Git URL と `ref = "v0.3.0"` を設定し、アプリのビルド時に Spin が依存を解決します。同梱例で配布版を使う場合は `make generate MELOCORE=/path/to/melocore` を実行します。
+チェックアウト内でビルドした CLI は、新規アプリの `spin.toml` に Melocore ランタイムへのローカルパスを設定します。単体で配布した CLI はプロジェクトの Git URL と `ref = "v0.4.0"` を設定し、アプリのビルド時に Spin が依存を解決します。同梱例で配布版を使う場合は `make generate MELOCORE=/path/to/melocore` を実行します。
 
 生成器は libbpf で ELF と BTF を開き、map 名、要素型、配列長、変数名、ローダーが解決した .rodata オフセットを読みます。生成したアプリは Spinel FFI から libbpf を呼びます。例では次の 2 ファイルを生成します。
 
@@ -118,7 +118,7 @@ on_event :events do |event|
 end
 ```
 
-通常は中断するまでポーリングします。`report` も指定すると、ハンドラを登録した後に `report` のブロックを一度実行します。[レコードのテスト](test/fluxpinel/records.rb) のように、その中で `bpf.maps.ring_buffer_poll(100)` や `bpf.maps.ring_buffer_consume` を呼んでイベントの取得を制御できます。Fluxpinel で `consume` の件数を正しく取得するには、チェックアウト内でビルドした CLI を使ってください。単体配布の CLI はランタイムを v0.3.0 に固定しています。
+通常は中断するまでポーリングします。`report` も指定すると、ハンドラを登録した後に `report` のブロックを一度実行します。[レコードのテスト](test/fluxpinel/records.rb) のように、その中で `bpf.maps.ring_buffer_poll(100)` や `bpf.maps.ring_buffer_consume` を呼んでイベントの取得を制御できます。v0.4.0 のランタイムでは、Fluxpinel でも `ring_buffer_consume` が登録済みの全 ring buffer から受け取ったレコードの合計件数を返します。
 
 TCX 対応カーネルでは [DNS のルール](examples/dns_queries/flux_rules.rb) を試せます。標準ではループバックの IPv4 DNS クエリを表示します。別のインターフェースを監視するには `INTERFACE` を指定します。フィルタを変えるにはルールを編集して同じバイナリを再起動します。
 
@@ -262,7 +262,7 @@ end
 
 `skip_maps` に指定した map の値の型も BTF から取得できます。ringbuf 専用の型が `-g` を付けても BTF に残らない場合は、C のファイルスコープに `struct syscall_state *syscall_state_type __attribute__((used));` のような宣言を追加します。`.bss` にポインタ1個分の領域が増えます。[DNS ロガーの例](examples/dns_queries)
 
-既存のプロジェクトで構造体アクセサを使うには、`spin.toml` の Melocore の Git 依存を `ref = "v0.3.0"` に更新し、同じ版の CLI でスケルトンを再生成します。
+既存のプロジェクトで構造体アクセサを使うには、`spin.toml` の Melocore の Git 依存を `ref = "v0.4.0"` に更新し、同じ版の CLI でスケルトンを再生成します。
 
 ## 固定のカーネル関数にアタッチする
 
