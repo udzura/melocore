@@ -94,7 +94,7 @@ def render_struct_ring(type, size)
   RUBY
 end
 
-def render_skeleton(name, klass, elf_feature, maps, fields, tcx)
+def render_skeleton(name, klass, elf_feature, maps, fields, tcx, hid_maps)
   definitions = {}
   polling = maps.values.any? { |definition| definition.ruby_class == "MelocoreRingBuffer" }
   source = <<~RUBY
@@ -147,6 +147,15 @@ def render_skeleton(name, klass, elf_feature, maps, fields, tcx)
     source << "\n  def #{field}=(value)\n    @session.configure_u32(#{offset}, value)\n  end\n"
   end
   params = fields.keys.map { |field| "#{field}: nil" }
+  options = ""
+  load_call = "__session.load!"
+  unless hid_maps.empty?
+    keyword = "hid_id"
+    keyword = "attach_#{keyword}" while fields.key?(keyword)
+    params.unshift("#{keyword}:")
+    options = ", hid_maps: #{hid_maps.inspect}"
+    load_call = "__session.load!(hid_id: #{keyword})"
+  end
   attach = "__session.attach!"
   if tcx
     keyword = "interface"
@@ -160,7 +169,7 @@ def render_skeleton(name, klass, elf_feature, maps, fields, tcx)
 
     class #{klass} < #{tcx ? "MelocoreTcxSession" : "MelocoreSession"}
       def self.open
-        session = new("#{name}", elf: #{klass}Elf::BYTES)
+        session = new("#{name}", elf: #{klass}Elf::BYTES#{options})
         begin
           yield session
         ensure
@@ -175,7 +184,7 @@ def render_skeleton(name, klass, elf_feature, maps, fields, tcx)
     source << "      __session.rodata.#{field} = #{field} unless #{field}.nil?\n"
   end
   source << <<~RUBY
-          __session.load!
+          #{load_call}
           #{attach}
           yield __session
         end
